@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { FiX, FiPlus, FiMinus, FiTrash2, FiShoppingBag, FiMapPin, FiFileText } from 'react-icons/fi';
+import { FiX, FiPlus, FiMinus, FiTrash2, FiMapPin, FiFileText, FiCheck, FiTruck } from 'react-icons/fi';
 import { useDamaco } from '../context/DamacoContext';
+import { formatRupiah } from '../utils/format';
 import toast from 'react-hot-toast';
 
 const UbahPesananModal = ({ isOpen, onClose, order, onSave }) => {
@@ -8,6 +9,7 @@ const UbahPesananModal = ({ isOpen, onClose, order, onSave }) => {
 
   const [items, setItems] = useState([]);
   const [alamat, setAlamat] = useState('');
+  const [metodePengiriman, setMetodePengiriman] = useState('Damaco Direct Secure Courier');
   const [notes, setNotes] = useState('');
   const [selectedNewProdId, setSelectedNewProdId] = useState('');
 
@@ -30,6 +32,7 @@ const UbahPesananModal = ({ isOpen, onClose, order, onSave }) => {
         ];
     setItems(initialItems);
     setAlamat(order.alamatPengiriman || order.alamat || '');
+    setMetodePengiriman(order.metodePengiriman || 'Damaco Direct Secure Courier');
     setNotes(order.catatan || '');
     setSelectedNewProdId(products && products[0] ? String(products[0].id) : '');
   }, [isOpen, order, products]);
@@ -76,12 +79,12 @@ const UbahPesananModal = ({ isOpen, onClose, order, onSave }) => {
         qty: 1,
       },
     ]);
-    toast.success(`${foundProd.nama} ditambahkan ke pesanan.`);
+    toast.success(`${foundProd.nama} ditambahkan.`);
   };
 
-  const subtotal = items.reduce((acc, it) => acc + ((it.qty || 1) * (it.harga || 0)), 0);
-  const ppn = Math.round(subtotal * 0.11);
-  const grandTotal = subtotal + ppn;
+  const grandTotal = items.reduce((acc, it) => acc + ((it.qty || 1) * (Number(it.harga) || 0)), 0);
+  const dpp = Math.round(grandTotal / 1.11);
+  const ppn = grandTotal - dpp;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -96,13 +99,14 @@ const UbahPesananModal = ({ isOpen, onClose, order, onSave }) => {
 
     const formattedItems = items.map(it => ({
       ...it,
-      subtotal: (it.qty || 1) * (it.harga || 0),
+      subtotal: (it.qty || 1) * (Number(it.harga) || 0),
     }));
 
     onSave({
       items: formattedItems,
       alamat: alamat.trim(),
       notes: notes.trim(),
+      metodePengiriman,
     });
     onClose();
   };
@@ -112,243 +116,379 @@ const UbahPesananModal = ({ isOpen, onClose, order, onSave }) => {
       <div
         className="katalog-modal-container ubah-pesanan-modal"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: '640px', width: '92%' }}
+        style={{
+          maxWidth: '640px',
+          width: '92%',
+          maxHeight: '90vh',
+          display: 'flex',
+          flexDirection: 'column',
+          borderRadius: '16px',
+          overflow: 'hidden',
+          background: '#FFFFFF',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+        }}
       >
         {/* Header */}
-        <div className="modal-header">
+        <div
+          style={{
+            padding: '20px 24px',
+            borderBottom: '1px solid #E2E8F0',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            background: '#FAFAF8',
+            flexShrink: 0,
+          }}
+        >
           <div>
-            <span className="order-badge-quote" style={{ background: '#E8F1E9', color: '#286845' }}>
+            <span
+              style={{
+                display: 'inline-block',
+                background: '#E8F1E9',
+                color: '#286845',
+                fontSize: '11px',
+                fontWeight: 700,
+                letterSpacing: '0.06em',
+                padding: '3px 8px',
+                borderRadius: '4px',
+                marginBottom: 6,
+              }}
+            >
               UBAH RINCIAN PERMINTAAN
             </span>
-            <h3 className="modal-title font-serif" style={{ marginTop: 4, fontSize: '18px' }}>
+            <h3 className="font-serif" style={{ margin: '0 0 4px 0', fontSize: '20px', color: '#18251F' }}>
               Pesanan {order.nomor}
             </h3>
-            <p className="modal-subtitle">
+            <p style={{ margin: 0, fontSize: '13px', color: '#64748B', lineHeight: 1.4 }}>
               Ubah jumlah unit, tambah produk lain, atau sesuaikan alamat pengiriman sebelum penawaran resmi diterbitkan.
             </p>
           </div>
-          <button className="modal-close-btn" onClick={onClose} aria-label="Tutup modal">
-            <FiX size={20} />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup modal"
+            style={{
+              background: '#F1F5F9',
+              border: 'none',
+              borderRadius: '8px',
+              width: '32px',
+              height: '32px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              color: '#475569',
+              flexShrink: 0,
+              marginLeft: 12,
+            }}
+          >
+            <FiX size={18} />
           </button>
         </div>
 
-        {/* Body Form */}
-        <form onSubmit={handleSubmit} style={{ padding: '20px 24px' }}>
-          {/* Section 1: Daftar Barang */}
-          <div style={{ marginBottom: 20 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <label style={{ fontSize: 13, fontWeight: 700, color: '#1E293B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Daftar Barang & Jumlah Unit ({items.length})
-              </label>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {items.map((it, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '12px 14px',
-                    background: '#F8FAFC',
-                    border: '1px solid #E2E8F0',
-                    borderRadius: '10px',
-                    gap: 12,
-                  }}
-                >
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, color: '#0F172A' }}>
-                      {it.nama}
-                    </div>
-                    <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
-                      Rp {(it.harga || 0).toLocaleString('id-ID')} / unit
-                    </div>
-                  </div>
-
-                  {/* Quantity Stepper */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <button
-                      type="button"
-                      onClick={() => handleQtyChange(idx, -1)}
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 6,
-                        border: '1px solid #CBD5E1',
-                        background: '#FFFFFF',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#475569',
-                      }}
-                    >
-                      <FiMinus size={13} />
-                    </button>
-                    <span style={{ minWidth: 28, textAlign: 'center', fontWeight: 700, fontSize: 14 }}>
-                      {it.qty || 1}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleQtyChange(idx, 1)}
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 6,
-                        border: '1px solid #CBD5E1',
-                        background: '#FFFFFF',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#475569',
-                      }}
-                    >
-                      <FiPlus size={13} />
-                    </button>
-                  </div>
-
-                  {/* Subtotal Item */}
-                  <div style={{ minWidth: 100, textAlign: 'right', fontWeight: 600, fontSize: 13.5, color: '#166534' }}>
-                    Rp {((it.qty || 1) * (it.harga || 0)).toLocaleString('id-ID')}
-                  </div>
-
-                  {/* Delete Item Button */}
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveItem(idx)}
-                    title="Hapus produk ini"
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: '#EF4444',
-                      cursor: 'pointer',
-                      padding: 4,
-                      display: 'flex',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <FiTrash2 size={16} />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            {/* Quick Add Product From Catalog */}
-            <div
-              style={{
-                display: 'flex',
-                gap: 8,
-                marginTop: 12,
-                padding: '10px 12px',
-                background: '#F1F5F9',
-                borderRadius: '8px',
-                alignItems: 'center',
-              }}
-            >
-              <select
-                value={selectedNewProdId}
-                onChange={(e) => setSelectedNewProdId(e.target.value)}
-                style={{
-                  flex: 1,
-                  padding: '7px 10px',
-                  borderRadius: 6,
-                  border: '1px solid #CBD5E1',
-                  fontSize: 12.5,
-                  background: '#FFFFFF',
-                  color: '#0F172A',
-                }}
-              >
-                {(products || []).map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.nama} — Rp {(p.harga || 0).toLocaleString('id-ID')}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={handleAddNewItem}
-                style={{
-                  background: '#286845',
-                  color: '#FFFFFF',
-                  border: 'none',
-                  borderRadius: 6,
-                  padding: '7px 12px',
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <FiPlus size={14} />
-                <span>Tambah Produk</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Section 2: Alamat Pengiriman */}
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#1E293B', marginBottom: 6 }}>
-              <FiMapPin size={14} color="#286845" />
-              <span>Alamat Pengiriman Unit *</span>
-            </label>
-            <textarea
-              rows={2}
-              required
-              className="field-input"
-              value={alamat}
-              onChange={(e) => setAlamat(e.target.value)}
-              placeholder="Masukkan alamat pengiriman unit yang lengkap..."
-              style={{ width: '100%', boxSizing: 'border-box' }}
-            />
-          </div>
-
-          {/* Section 3: Catatan Spesifikasi */}
-          <div style={{ marginBottom: 20 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#1E293B', marginBottom: 6 }}>
-              <FiFileText size={14} color="#286845" />
-              <span>Catatan Tambahan / Spesifikasi Proyek</span>
-            </label>
-            <textarea
-              rows={2}
-              className="field-input"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Contoh: Butuh surat dukungan distributor dan jadwal demo uji terbang..."
-              style={{ width: '100%', boxSizing: 'border-box' }}
-            />
-          </div>
-
-          {/* Total Calculation Card */}
+        {/* Form Wrap with Scrollable Body & Sticky Footer */}
+        <form
+          onSubmit={handleSubmit}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            flex: 1,
+            minHeight: 0,
+            overflow: 'hidden',
+          }}
+        >
+          {/* Scrollable Form Body */}
           <div
             style={{
-              background: '#F0FDF4',
-              border: '1px solid #BBF7D0',
-              borderRadius: '10px',
-              padding: '12px 16px',
-              marginBottom: 20,
+              flex: 1,
+              overflowY: 'auto',
+              padding: '20px 24px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 20,
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: '#166534', marginBottom: 4 }}>
-              <span>Subtotal (DPP)</span>
-              <span>Rp {subtotal.toLocaleString('id-ID')}</span>
+            {/* Section 1: Daftar Barang */}
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <label style={{ fontSize: 12.5, fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Daftar Barang & Jumlah Unit ({items.length})
+                </label>
+              </div>
+
+              {/* Items List */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {items.map((it, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '12px 14px',
+                      background: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '10px',
+                      gap: 12,
+                    }}
+                  >
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {it.nama}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                        Rp {formatRupiah(it.harga)} / unit
+                      </div>
+                    </div>
+
+                    {/* Quantity Stepper */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => handleQtyChange(idx, -1)}
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 6,
+                          border: '1px solid #CBD5E1',
+                          background: '#FFFFFF',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: '#475569',
+                        }}
+                      >
+                        <FiMinus size={13} />
+                      </button>
+                      <span style={{ minWidth: 26, textAlign: 'center', fontWeight: 700, fontSize: 14, color: '#0F172A' }}>
+                        {it.qty || 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleQtyChange(idx, 1)}
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 6,
+                          border: '1px solid #CBD5E1',
+                          background: '#FFFFFF',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: '#475569',
+                        }}
+                      >
+                        <FiPlus size={13} />
+                      </button>
+                    </div>
+
+                    {/* Subtotal Item */}
+                    <div style={{ minWidth: 110, textAlign: 'right', fontWeight: 600, fontSize: 13.5, color: '#166534', flexShrink: 0 }}>
+                      Rp {formatRupiah((it.qty || 1) * (Number(it.harga) || 0))}
+                    </div>
+
+                    {/* Delete Item Button */}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveItem(idx)}
+                      title="Hapus produk ini"
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#EF4444',
+                        cursor: 'pointer',
+                        padding: 6,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: 6,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <FiTrash2 size={16} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Quick Add Product From Catalog */}
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 10,
+                  marginTop: 12,
+                  padding: '10px 12px',
+                  background: '#F1F5F9',
+                  border: '1px dashed #CBD5E1',
+                  borderRadius: '10px',
+                  alignItems: 'center',
+                  boxSizing: 'border-box',
+                }}
+              >
+                <select
+                  value={selectedNewProdId}
+                  onChange={(e) => setSelectedNewProdId(e.target.value)}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    padding: '8px 12px',
+                    borderRadius: 6,
+                    border: '1px solid #CBD5E1',
+                    fontSize: 12.5,
+                    background: '#FFFFFF',
+                    color: '#0F172A',
+                    outline: 'none',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {(products || []).map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.nama} — Rp {formatRupiah(p.harga)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleAddNewItem}
+                  style={{
+                    background: '#286845',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    borderRadius: 6,
+                    padding: '8px 14px',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
+                >
+                  <FiPlus size={14} />
+                  <span>Tambah Produk</span>
+                </button>
+              </div>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: '#166534', marginBottom: 6 }}>
-              <span>PPN (11%)</span>
-              <span>Rp {ppn.toLocaleString('id-ID')}</span>
+
+            {/* Section 2: Alamat Pengiriman */}
+            <div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#1E293B', marginBottom: 6 }}>
+                <FiMapPin size={14} color="#286845" />
+                <span>Alamat Pengiriman Unit *</span>
+              </label>
+              <textarea
+                rows={2}
+                required
+                className="field-input"
+                value={alamat}
+                onChange={(e) => setAlamat(e.target.value)}
+                placeholder="Masukkan alamat pengiriman unit yang lengkap..."
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #CBD5E1',
+                  fontSize: '13px',
+                  lineHeight: 1.4,
+                  resize: 'vertical',
+                }}
+              />
             </div>
-            <div style={{ borderTop: '1px solid #86EFAC', paddingTop: 6, display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 700, color: '#14532D' }}>
-              <span>Total Estimasi</span>
-              <span>Rp {grandTotal.toLocaleString('id-ID')}</span>
+
+            {/* Section 2.5: Pilihan Metode Pengiriman */}
+            <div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#1E293B', marginBottom: 6 }}>
+                <FiTruck size={14} color="#286845" />
+                <span>Pilihan Metode Pengiriman Unit *</span>
+              </label>
+              <select
+                className="field-input select-styled"
+                value={metodePengiriman}
+                onChange={(e) => setMetodePengiriman(e.target.value)}
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #CBD5E1',
+                  fontSize: '13px',
+                  background: '#FFFFFF',
+                }}
+              >
+                <option value="Damaco Direct Secure Courier">Damaco Direct Secure Courier (Armada Khusus Damaco)</option>
+                <option value="Ambil Mandiri (Gudang Cikarang)">Ambil Mandiri di Gudang Pusat Cikarang</option>
+                <option value="Kargo Udara (Luar Pulau)">Kargo Udara (Luar Pulau & Express)</option>
+                <option value="JNE Trucking (JTR)">JNE Trucking (JTR) - Kargo Darat Khusus Elektronik</option>
+              </select>
+            </div>
+
+            {/* Section 3: Catatan Spesifikasi */}
+            <div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#1E293B', marginBottom: 6 }}>
+                <FiFileText size={14} color="#286845" />
+                <span>Catatan Tambahan / Spesifikasi Proyek</span>
+              </label>
+              <textarea
+                rows={2}
+                className="field-input"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Contoh: Butuh surat dukungan distributor dan jadwal demo uji terbang..."
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #CBD5E1',
+                  fontSize: '13px',
+                  lineHeight: 1.4,
+                  resize: 'vertical',
+                }}
+              />
+            </div>
+
+            {/* Total Calculation Card */}
+            <div
+              style={{
+                background: '#F0FDF4',
+                border: '1px solid #BBF7D0',
+                borderRadius: '10px',
+                padding: '14px 16px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#166534', marginBottom: 4 }}>
+                <span>Subtotal Barang (DPP)</span>
+                <span style={{ fontWeight: 600 }}>Rp {formatRupiah(dpp)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#166534', marginBottom: 8 }}>
+                <span>PPN 11% (Termasuk)</span>
+                <span style={{ fontWeight: 600 }}>Rp {formatRupiah(ppn)}</span>
+              </div>
+              <div style={{ borderTop: '1px solid #86EFAC', paddingTop: 8, display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 700, color: '#14532D' }}>
+                <span>Total Estimasi</span>
+                <span style={{ fontSize: 16 }}>Rp {formatRupiah(grandTotal)}</span>
+              </div>
             </div>
           </div>
 
-          {/* Actions */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+          {/* Sticky Footer Actions */}
+          <div
+            style={{
+              padding: '14px 24px',
+              borderTop: '1px solid #E2E8F0',
+              background: '#FFFFFF',
+              display: 'flex',
+              justifyContent: 'flex-end',
+              alignItems: 'center',
+              gap: 12,
+              flexShrink: 0,
+            }}
+          >
             <button
               type="button"
               onClick={onClose}
@@ -357,7 +497,7 @@ const UbahPesananModal = ({ isOpen, onClose, order, onSave }) => {
                 color: '#475569',
                 border: '1px solid #CBD5E1',
                 borderRadius: 8,
-                padding: '9px 18px',
+                padding: '10px 18px',
                 fontSize: 13,
                 fontWeight: 600,
                 cursor: 'pointer',
@@ -372,13 +512,17 @@ const UbahPesananModal = ({ isOpen, onClose, order, onSave }) => {
                 color: '#FFFFFF',
                 border: 'none',
                 borderRadius: 8,
-                padding: '9px 20px',
+                padding: '10px 20px',
                 fontSize: 13,
                 fontWeight: 600,
                 cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
               }}
             >
-              Simpan Perubahan Pesanan →
+              <FiCheck size={16} />
+              <span>Simpan Perubahan Pesanan</span>
             </button>
           </div>
         </form>
@@ -388,4 +532,3 @@ const UbahPesananModal = ({ isOpen, onClose, order, onSave }) => {
 };
 
 export default UbahPesananModal;
-

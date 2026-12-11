@@ -38,17 +38,27 @@ const getStepIndex = (order) => {
   if (!order) return 0;
   if (order.isFrozen || order.actionGroup === 'dibekukan') return 0;
 
+  // Cek status eksplisit terlebih dahulu agar selalu konsisten
+  if (order.status === 'selesai' || order.actionGroup === 'selesai') return 9;
+  if (order.status === 'diterima') return 8;
+  if (order.status === 'dalam_pengiriman' || order.actionGroup === 'dalam_pengiriman_berjalan') return 7;
+  if (order.status === 'lunas' && order.actionGroup === 'kirim_barang') return 6;
+
   const hasPo = Boolean(order.nomorPo || order.poNumber);
 
   switch (order.actionGroup) {
     case 'terbitkan_penawaran': return 0;
     case 'input_po':
       // Saat baru menerbitkan penawaran dan PO belum diinput customer/admin, tetap di tahap 2: Penawaran Terbit (index 1)
+      // Saat customer sudah mengirim PO dan menunggu konfirmasi admin: tahap 3: PO Diterima (index 2)
       return hasPo ? 2 : 1;
-    case 'urus_dealer': return 4;
+    case 'urus_dealer':
+      // Jika PO baru dikonfirmasi admin tapi belum koordinasi dealer: tahap 4 (index 3: PO Dikonfirmasi)
+      // Jika dealer sudah dikoordinasikan: tahap 5 (index 4: Proses Dealer)
+      return order.status === 'po_dikonfirmasi' ? 3 : 4;
     case 'buat_invoice': return 5;
     case 'tandai_lunas': return 5;
-    case 'kirim_barang': return 7;
+    case 'kirim_barang': return 6;
     case 'dalam_pengiriman_berjalan': return 7;
     case 'tutup_transaksi': return 8;
     case 'selesai': return 9;
@@ -76,12 +86,18 @@ const SemuaPesananPage = () => {
     setModalActionOrder,
     setActiveActionModalType,
     handleTerbitkanPenawaran,
+    handleKonfirmasiPO,
     handleUrusDealer,
     handleTandaiLunas,
     handleKirimBarang,
+    handleCustomerConfirmReceipt,
     handleTutupTransaksi,
     handleTolakPesanan,
     handleIngatkanCustomer,
+    openProofPreview,
+    downloadProofFile,
+    openReceiptProofPreview,
+    downloadReceiptProofFile,
   } = useDamaco();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -249,22 +265,32 @@ const SemuaPesananPage = () => {
           });
           return;
         }
-        handleUrusDealer(order.id);
+        handleKonfirmasiPO(order.id);
         break;
       case 'urus_dealer':
-        handleUrusDealer(order.id);
+        triggerDialog(order, 'urus_dealer');
         break;
       case 'buat_invoice':
         triggerDialog(order, 'buat_invoice');
         break;
       case 'tandai_lunas':
-        handleTandaiLunas(order.id);
+        triggerDialog(order, 'verifikasi_pembayaran');
         break;
       case 'kirim_barang':
-        handleKirimBarang(order.id);
+        triggerDialog(order, 'kirim_barang');
         break;
+      case 'dalam_pengiriman_berjalan': {
+        const isPkp = (order.metodePengiriman || '').toLowerCase().includes('ambil mandiri') || (order.ekspedisi || '').toLowerCase().includes('ambil mandiri');
+        handleCustomerConfirmReceipt(order.id);
+        toast.success(isPkp ? `Serah terima unit di Gudang Cikarang untuk ${order.nomor} berhasil dicatat! 🤝` : `Konfirmasi penerimaan barang untuk ${order.nomor} berhasil dicatat! 📦`);
+        break;
+      }
       case 'tutup_transaksi':
-        handleTutupTransaksi(order.id);
+        if (order.receiptProofUploaded) {
+          triggerDialog(order, 'verifikasi_penerimaan');
+        } else {
+          handleTutupTransaksi(order.id);
+        }
         break;
       default:
         toast.success(`Dokumen ${order.nomor} dalam proses operasional aktif.`);
@@ -276,11 +302,15 @@ const SemuaPesananPage = () => {
     const hasPo = Boolean(order.nomorPo || order.poNumber);
     switch (order.actionGroup) {
       case 'terbitkan_penawaran': return 'Terbitkan penawaran';
-      case 'input_po': return hasPo ? 'Urus dealer' : 'Menunggu PO Customer';
+      case 'input_po': return hasPo ? 'Konfirmasi PO' : 'Menunggu PO Customer';
       case 'urus_dealer': return 'Koordinasi dealer';
       case 'buat_invoice': return 'Buat invoice resmi';
       case 'tandai_lunas': return 'Tandai lunas';
       case 'kirim_barang': return 'Kirim barang';
+      case 'dalam_pengiriman_berjalan': {
+        const isPkp = (order.metodePengiriman || '').toLowerCase().includes('ambil mandiri') || (order.ekspedisi || '').toLowerCase().includes('ambil mandiri');
+        return isPkp ? 'Konfirmasi BAST / Unit Diambil' : 'Konfirmasi Barang Diterima';
+      }
       case 'tutup_transaksi': return 'Tutup transaksi';
       case 'selesai': return 'Transaksi selesai';
       default: return 'Lanjutkan proses';
@@ -657,47 +687,54 @@ const SemuaPesananPage = () => {
               })()}
 
               {/* 3. PO Damaco */}
-              <div className="admin-doc-item-row">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <FiFileText size={20} color={getStepIndex(selectedOrder) >= 3 ? '#286845' : '#94A3B8'} />
-                  <div>
-                    <strong>PO Damaco (Internal & Dealer)</strong>
-                    <div style={{ fontSize: 12, color: '#64748B' }}>
-                      Nomor: {getStepIndex(selectedOrder) >= 3 ? (selectedOrder.poDamacoNomor || `PO/DMC/${selectedOrder.nomor.slice(3)}`) : 'Terbit setelah PO dikonfirmasi'}
+              {(() => {
+                const isPoDamacoReady = getStepIndex(selectedOrder) >= 5;
+                const poDamacoDisplayNo = selectedOrder.poDamacoNomor || `PO/DMC/${selectedOrder.nomor.slice(3)}`;
+
+                return (
+                  <div className="admin-doc-item-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <FiFileText size={20} color={isPoDamacoReady ? '#286845' : '#94A3B8'} />
+                      <div>
+                        <strong>PO Damaco (Internal & Dealer)</strong>
+                        <div style={{ fontSize: 12, color: '#64748B' }}>
+                          Nomor: {isPoDamacoReady ? poDamacoDisplayNo : 'Terbit setelah alokasi & koordinasi dealer selesai'}
+                        </div>
+                      </div>
                     </div>
+                    {isPoDamacoReady ? (
+                      <button
+                        type="button"
+                        className="btn-admin-action-pill"
+                        onClick={() => openCustomerView({
+                          ...selectedOrder,
+                          docTitle: 'PO Damaco (Purchase Order)',
+                          docType: 'po',
+                          nomorDokumen: poDamacoDisplayNo,
+                        })}
+                      >
+                        <FiEye size={13} /> Lihat PO Damaco
+                      </button>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: 12,
+                          color: '#64748B',
+                          background: '#F1F5F9',
+                          padding: '5px 12px',
+                          borderRadius: 6,
+                          fontWeight: 500,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        🔒 Belum Terbit
+                      </span>
+                    )}
                   </div>
-                </div>
-                {getStepIndex(selectedOrder) >= 3 ? (
-                  <button
-                    type="button"
-                    className="btn-admin-action-pill"
-                    onClick={() => openCustomerView({
-                      ...selectedOrder,
-                      docTitle: 'PO Damaco (Purchase Order)',
-                      docType: 'po',
-                      nomorDokumen: selectedOrder.poDamacoNomor || `PO/DMC/${selectedOrder.nomor.slice(3)}`,
-                    })}
-                  >
-                    <FiEye size={13} /> Lihat PO Damaco
-                  </button>
-                ) : (
-                  <span
-                    style={{
-                      fontSize: 12,
-                      color: '#64748B',
-                      background: '#F1F5F9',
-                      padding: '5px 12px',
-                      borderRadius: 6,
-                      fontWeight: 500,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                    }}
-                  >
-                    🔒 Belum Terbit
-                  </span>
-                )}
-              </div>
+                );
+              })()}
 
               {/* 4. Invoice Tagihan Resmi */}
               <div className="admin-doc-item-row">
@@ -725,6 +762,63 @@ const SemuaPesananPage = () => {
                   <FiEye size={13} /> Lihat Invoice
                 </button>
               </div>
+
+              {/* 4b. Bukti Pembayaran / Transfer Customer */}
+              {(() => {
+                const hasProof = Boolean(selectedOrder.paymentProofUploaded || selectedOrder.proofFileName);
+                const proofName = selectedOrder.proofFileName || 'Bukti_Transfer.jpg';
+                const refNo = selectedOrder.nomorReferensiTransfer || `TRF/${selectedOrder.nomor?.slice(3) || '0001'}`;
+                return (
+                  <div className="admin-doc-item-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <FiFileText size={20} color={hasProof ? '#286845' : '#94A3B8'} />
+                      <div>
+                        <strong>Bukti Pembayaran / Transfer (Customer)</strong>
+                        <div style={{ fontSize: 12, color: '#64748B' }}>
+                          {hasProof
+                            ? `Berkas: ${proofName} • ${selectedOrder.bankPengirim || 'Bank Mandiri'} (Ref: ${selectedOrder.nomorReferensiTransfer || '-'})`
+                            : 'Belum diunggah customer (Menunggu transfer invoice)'}
+                        </div>
+                      </div>
+                    </div>
+                    {hasProof ? (
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn-admin-action-pill"
+                          onClick={() => openProofPreview(selectedOrder)}
+                        >
+                          <FiEye size={13} /> Lihat Bukti Transfer
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-admin-action-pill"
+                          style={{ background: '#F8FAFC', color: '#475569', border: '1px solid #CBD5E1' }}
+                          onClick={() => downloadProofFile(selectedOrder)}
+                        >
+                          <FiDownload size={13} /> Unduh
+                        </button>
+                      </div>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: 12,
+                          color: '#64748B',
+                          background: '#F1F5F9',
+                          padding: '5px 12px',
+                          borderRadius: 6,
+                          fontWeight: 500,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        🔒 Belum Diunggah
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* 5. Kwitansi Pembayaran */}
               <div className="admin-doc-item-row">
@@ -806,6 +900,62 @@ const SemuaPesananPage = () => {
                   <FiEye size={13} /> Surat Jalan
                 </button>
               </div>
+
+              {/* 8. Bukti Barang Diterima (Sama Seperti Bukti Pembayaran) */}
+              {(() => {
+                const hasReceiptProof = Boolean(selectedOrder.receiptProofUploaded);
+                const receiptProofName = selectedOrder.receiptProofFileName || 'Bukti_Penerimaan.jpg';
+                return (
+                  <div className="admin-doc-item-row" style={{ background: hasReceiptProof ? '#F0FDF4' : undefined, border: hasReceiptProof ? '1px solid #BBF7D0' : undefined }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <FiFileText size={20} color={hasReceiptProof ? '#16A34A' : '#94A3B8'} />
+                      <div>
+                        <strong>Bukti Barang Diterima / BAST (Customer)</strong>
+                        <div style={{ fontSize: 12, color: '#64748B' }}>
+                          {hasReceiptProof
+                            ? `Berkas: ${receiptProofName} • PIC: ${selectedOrder.receiptProofReceiver || selectedOrder.customerNama} (${selectedOrder.receiptProofDate || 'Diterima'})`
+                            : 'Belum diunggah customer (Menunggu konfirmasi penerimaan unit)'}
+                        </div>
+                      </div>
+                    </div>
+                    {hasReceiptProof ? (
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn-admin-action-pill"
+                          onClick={() => openReceiptProofPreview(selectedOrder)}
+                        >
+                          <FiEye size={13} /> Lihat Bukti Terima
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-admin-action-pill"
+                          style={{ background: '#F8FAFC', color: '#475569', border: '1px solid #CBD5E1' }}
+                          onClick={() => downloadReceiptProofFile(selectedOrder)}
+                        >
+                          <FiDownload size={13} /> Unduh
+                        </button>
+                      </div>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: 12,
+                          color: '#64748B',
+                          background: '#F1F5F9',
+                          padding: '5px 12px',
+                          borderRadius: 6,
+                          fontWeight: 500,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        🔒 Belum Diunggah
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -838,30 +988,147 @@ const SemuaPesananPage = () => {
                 </div>
               </div>
             </div>
+
+            {/* Bukti Pembayaran Customer Section */}
+            {(selectedOrder.paymentProofUploaded || selectedOrder.proofFileName) && (
+              <div style={{ marginTop: 18, background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 8, padding: '16px 18px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <FiCheckCircle size={18} color="#16A34A" />
+                    <strong style={{ color: '#166534', fontSize: 14 }}>Bukti Pembayaran dari Customer Terlampir</strong>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn-admin-action-pill"
+                      style={{ background: '#286845', color: '#fff' }}
+                      onClick={() => openProofPreview(selectedOrder)}
+                    >
+                      <FiEye size={13} /> Lihat Bukti
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-admin-action-pill"
+                      style={{ background: '#F8FAFC', color: '#475569', border: '1px solid #CBD5E1' }}
+                      onClick={() => downloadProofFile(selectedOrder)}
+                    >
+                      <FiDownload size={13} /> Unduh
+                    </button>
+                    {selectedOrder.actionGroup === 'tandai_lunas' && !selectedOrder.isFrozen && (
+                      <button
+                        type="button"
+                        className="btn-admin-action-pill"
+                        style={{ background: '#16A34A', color: '#fff' }}
+                        onClick={() => triggerDialog(selectedOrder, 'verifikasi_pembayaran')}
+                      >
+                        ✓ Verifikasi & Tandai Lunas →
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, fontSize: 12.5, color: '#334155' }}>
+                  <div>
+                    <span style={{ color: '#64748B', fontSize: 11, display: 'block' }}>Nama Berkas:</span>
+                    <strong>{selectedOrder.proofFileName || 'Bukti_Transfer.jpg'}</strong>
+                  </div>
+                  <div>
+                    <span style={{ color: '#64748B', fontSize: 11, display: 'block' }}>Bank Pengirim:</span>
+                    <strong>{selectedOrder.bankPengirim || 'Bank Mandiri'}</strong>
+                  </div>
+                  <div>
+                    <span style={{ color: '#64748B', fontSize: 11, display: 'block' }}>Nama Pengirim:</span>
+                    <strong>{selectedOrder.namaPengirim || selectedOrder.customerNama}</strong>
+                  </div>
+                  <div>
+                    <span style={{ color: '#64748B', fontSize: 11, display: 'block' }}>No. Referensi:</span>
+                    <strong>{selectedOrder.nomorReferensiTransfer || '-'}</strong>
+                  </div>
+                </div>
+                {selectedOrder.catatanBukti && (
+                  <div style={{ marginTop: 8, fontSize: 12, color: '#475569', background: '#fff', padding: '6px 10px', borderRadius: 6, border: '1px solid #E2E8F0' }}>
+                    Catatan Customer: <em>"{selectedOrder.catatanBukti}"</em>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
         {/* Tab Pengiriman */}
         {activeDetailTab === 'pengiriman' && (
           <div className="admin-card-white" style={{ padding: '24px' }}>
-            <h2 className="admin-card-title font-serif" style={{ marginBottom: 16 }}>
-              Logistik & Pengiriman Unit
-            </h2>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h2 className="admin-card-title font-serif" style={{ margin: 0 }}>
+                Logistik & Pengiriman Unit
+              </h2>
+              {selectedOrder.actionGroup === 'kirim_barang' && !selectedOrder.isFrozen && (
+                <button
+                  type="button"
+                  className="btn-admin-action-pill"
+                  onClick={() => triggerDialog(selectedOrder, 'kirim_barang')}
+                >
+                  <FiTruck size={13} /> Atur & Kirim Unit Sekarang →
+                </button>
+              )}
+              {(selectedOrder.actionGroup === 'tutup_transaksi' || selectedOrder.actionGroup === 'dalam_pengiriman_berjalan') && !selectedOrder.isFrozen && (
+                <button
+                  type="button"
+                  className="btn-admin-action-pill"
+                  onClick={() => triggerDialog(selectedOrder, 'kirim_barang')}
+                  style={{ background: '#F8FAFC', color: '#475569', border: '1px solid #CBD5E1' }}
+                >
+                  <FiTruck size={13} /> Ubah Rincian Pengiriman / Resi
+                </button>
+              )}
+            </div>
             <div className="admin-dealer-details-box">
-              <div className="dealer-grid-2">
-                <div>
-                  <span className="dealer-field-label">Ekspedisi:</span>
-                  <strong>{selectedOrder.ekspedisi || 'Damaco Secure Fleet (Driver: Pak Joko - 0812-9988-1122)'}</strong>
-                </div>
-                <div>
-                  <span className="dealer-field-label">Nomor Resi:</span>
-                  <code>{selectedOrder.noResi || selectedOrder.resi || 'DMC-EXP-20261111-21'}</code>
-                </div>
-                <div style={{ gridColumn: 'span 2' }}>
-                  <span className="dealer-field-label">Alamat Kirim:</span>
-                  <span style={{ fontWeight: 500, color: '#18251F' }}>{orderDeliveryAddress}</span>
-                </div>
-              </div>
+              {(() => {
+                const isAmbilMandiri = Boolean(
+                  (selectedOrder.metodePengiriman || '').toLowerCase().includes('ambil mandiri') ||
+                  (selectedOrder.ekspedisi || '').toLowerCase().includes('ambil mandiri')
+                );
+                return (
+                  <div className="dealer-grid-2">
+                    <div>
+                      <span className="dealer-field-label">Metode Pengiriman (Pilihan Penawaran):</span>
+                      <strong style={{ color: '#286845' }}>{selectedOrder.metodePengiriman || 'Damaco Direct Secure Courier'}</strong>
+                    </div>
+                    <div>
+                      <span className="dealer-field-label">Masa Berlaku Penawaran:</span>
+                      <span style={{ fontWeight: 600, color: '#18251F' }}>{selectedOrder.masaBerlaku || '14 Hari Kerja'}</span>
+                    </div>
+                    <div>
+                      <span className="dealer-field-label">Ekspedisi / Armada Aktual:</span>
+                      <strong>{selectedOrder.ekspedisi || 'Belum diberangkatkan (Menunggu konfirmasi logistik)'}</strong>
+                    </div>
+                    <div>
+                      <span className="dealer-field-label">{isAmbilMandiri ? 'Nomor BAST / Surat Jalan:' : 'Nomor Resi / AWB:'}</span>
+                      <code>{selectedOrder.noResi || selectedOrder.resi || 'Belum terbit'}</code>
+                    </div>
+                    <div style={{ gridColumn: 'span 2' }}>
+                      <span className="dealer-field-label">{isAmbilMandiri ? 'Titik Pengambilan Unit (Self-Pickup):' : 'Alamat Kirim:'}</span>
+                      <span style={{ fontWeight: 500, color: '#18251F' }}>
+                        {isAmbilMandiri
+                          ? (selectedOrder.alamatPengiriman && selectedOrder.alamatPengiriman.includes('Cikarang')
+                              ? selectedOrder.alamatPengiriman
+                              : 'Gudang Pusat PT Damaco Teknologi Presisi, Kawasan Industri Modern Cikarang Blok C-12, Bekasi, Jawa Barat (Diambil Langsung oleh PIC Customer)')
+                          : orderDeliveryAddress}
+                      </span>
+                      {isAmbilMandiri && (
+                        <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 4 }}>
+                          Alamat Kantor Terdaftar Customer: {orderDeliveryAddress}
+                        </div>
+                      )}
+                    </div>
+                    {selectedOrder.catatanPengiriman && (
+                      <div style={{ gridColumn: 'span 2' }}>
+                        <span className="dealer-field-label">Instruksi Pengiriman:</span>
+                        <span style={{ color: '#475569' }}>{selectedOrder.catatanPengiriman}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -1057,9 +1324,9 @@ const SemuaPesananPage = () => {
                             return (
                               <button
                                 className="btn-table-action"
-                                onClick={() => handleUrusDealer(order.id)}
+                                onClick={() => handleKonfirmasiPO(order.id)}
                               >
-                                Urus Dealer →
+                                Konfirmasi PO →
                               </button>
                             );
                           })()
@@ -1068,9 +1335,9 @@ const SemuaPesananPage = () => {
                         {order.actionGroup === 'urus_dealer' && !order.isFrozen && (
                           <button
                             className="btn-table-action"
-                            onClick={() => handleUrusDealer(order.id)}
+                            onClick={() => triggerDialog(order, 'urus_dealer')}
                           >
-                            Urus Dealer →
+                            Koordinasi Dealer →
                           </button>
                         )}
 
@@ -1086,27 +1353,47 @@ const SemuaPesananPage = () => {
                         {order.actionGroup === 'tandai_lunas' && !order.isFrozen && (
                           <button
                             className="btn-table-action"
-                            onClick={() => handleTandaiLunas(order.id)}
+                            onClick={() => triggerDialog(order, 'verifikasi_pembayaran')}
                           >
-                            Tandai Lunas →
+                            {order.paymentProofUploaded ? 'Verifikasi Bukti →' : 'Tandai Lunas →'}
                           </button>
                         )}
 
                         {order.actionGroup === 'kirim_barang' && !order.isFrozen && (
                           <button
                             className="btn-table-action"
-                            onClick={() => handleKirimBarang(order.id)}
+                            onClick={() => triggerDialog(order, 'kirim_barang')}
                           >
-                            Kirim →
+                            Kirim Barang →
+                          </button>
+                        )}
+
+                        {order.actionGroup === 'dalam_pengiriman_berjalan' && !order.isFrozen && (
+                          <button
+                            className="btn-table-action"
+                            style={{ background: '#F0FDF4', color: '#166534', borderColor: '#BBF7D0' }}
+                            onClick={() => {
+                              handleCustomerConfirmReceipt(order.id);
+                              const isPkp = (order.metodePengiriman || '').toLowerCase().includes('ambil mandiri') || (order.ekspedisi || '').toLowerCase().includes('ambil mandiri');
+                              toast.success(isPkp ? `Unit pesanan ${order.nomor} telah diserahterimakan di Gudang Cikarang! 🤝` : `Barang untuk pesanan ${order.nomor} dikonfirmasi telah diterima! 📦`);
+                            }}
+                          >
+                            {(order.metodePengiriman || '').toLowerCase().includes('ambil mandiri') || (order.ekspedisi || '').toLowerCase().includes('ambil mandiri') ? 'Konfirmasi BAST →' : 'Konfirmasi Diterima →'}
                           </button>
                         )}
 
                         {order.actionGroup === 'tutup_transaksi' && !order.isFrozen && (
                           <button
                             className="btn-table-action"
-                            onClick={() => handleTutupTransaksi(order.id)}
+                            onClick={() => {
+                              if (order.receiptProofUploaded) {
+                                triggerDialog(order, 'verifikasi_penerimaan');
+                              } else {
+                                handleTutupTransaksi(order.id);
+                              }
+                            }}
                           >
-                            Tutup →
+                            {order.receiptProofUploaded ? 'Verifikasi Penerimaan →' : 'Tutup →'}
                           </button>
                         )}
 

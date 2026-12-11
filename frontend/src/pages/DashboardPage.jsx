@@ -19,6 +19,7 @@ const DashboardPage = () => {
     handleTandaiLunas,
     handleKirimBarang,
     handleTutupTransaksi,
+    handleKonfirmasiPO,
     setModalActionOrder,
     setActiveActionModalType,
     setIsCreateOrderModalOpen,
@@ -186,22 +187,31 @@ const DashboardPage = () => {
                   Rp {order.total.toLocaleString('id-ID')}
                 </div>
                 <div className="order-btn-col" onClick={(e) => e.stopPropagation()}>
-                  <span
-                    style={{
-                      fontSize: 12,
-                      color: '#D97706',
-                      background: '#FEF3C7',
-                      padding: '5px 12px',
-                      borderRadius: 999,
-                      fontWeight: 600,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                    }}
-                    title="Menunggu customer mengirimkan nomor PO resmi via portal"
-                  >
-                    ⏳ Menunggu PO
-                  </span>
+                  {Boolean(order.nomorPo || order.poNumber) ? (
+                    <button
+                      className="damaco-action-btn"
+                      onClick={() => handleKonfirmasiPO(order.id)}
+                    >
+                      Konfirmasi PO →
+                    </button>
+                  ) : (
+                    <span
+                      style={{
+                        fontSize: 12,
+                        color: '#D97706',
+                        background: '#FEF3C7',
+                        padding: '5px 12px',
+                        borderRadius: 999,
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                      title="Menunggu customer mengirimkan nomor PO resmi via portal"
+                    >
+                      ⏳ Menunggu PO
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
@@ -238,9 +248,12 @@ const DashboardPage = () => {
                 <div className="order-btn-col" onClick={(e) => e.stopPropagation()}>
                   <button
                     className="damaco-action-btn"
-                    onClick={() => handleUrusDealer(order.id)}
+                    onClick={() => {
+                      setModalActionOrder(order);
+                      setActiveActionModalType('urus_dealer');
+                    }}
                   >
-                    Urus dealer →
+                    Koordinasi dealer →
                   </button>
                 </div>
               </div>
@@ -318,9 +331,9 @@ const DashboardPage = () => {
                 <div className="order-btn-col" onClick={(e) => e.stopPropagation()}>
                   <button
                     className="damaco-action-btn"
-                    onClick={() => handleTandaiLunas(order.id)}
+                    onClick={() => triggerWorkflowDialog(order, 'verifikasi_pembayaran')}
                   >
-                    Tandai Lunas →
+                    {order.paymentProofUploaded ? 'Verifikasi Bukti →' : 'Konfirmasi Lunas →'}
                   </button>
                 </div>
               </div>
@@ -358,7 +371,10 @@ const DashboardPage = () => {
                 <div className="order-btn-col" onClick={(e) => e.stopPropagation()}>
                   <button
                     className="damaco-action-btn"
-                    onClick={() => handleKirimBarang(order.id)}
+                    onClick={() => {
+                      setModalActionOrder(order);
+                      setActiveActionModalType('kirim_barang');
+                    }}
                   >
                     Kirim barang →
                   </button>
@@ -398,9 +414,15 @@ const DashboardPage = () => {
                 <div className="order-btn-col" onClick={(e) => e.stopPropagation()}>
                   <button
                     className="damaco-action-btn"
-                    onClick={() => handleTutupTransaksi(order.id)}
+                    onClick={() => {
+                      if (order.receiptProofUploaded) {
+                        triggerWorkflowDialog(order, 'verifikasi_penerimaan');
+                      } else {
+                        handleTutupTransaksi(order.id);
+                      }
+                    }}
                   >
-                    Tutup transaksi →
+                    {order.receiptProofUploaded ? 'Verifikasi Penerimaan →' : 'Tutup transaksi →'}
                   </button>
                 </div>
               </div>

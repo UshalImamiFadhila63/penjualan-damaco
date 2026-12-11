@@ -27,8 +27,11 @@ import KatalogHeader from '../components/KatalogHeader';
 import PermintaanDrawer from '../components/PermintaanDrawer';
 import ProfilPerusahaanModal from '../components/ProfilPerusahaanModal';
 import CustomerPortalModal from '../components/CustomerPortalModal';
+import BuktiPembayaranModal from '../components/BuktiPembayaranModal';
 import KirimPoModal from '../components/KirimPoModal';
 import UploadBuktiPembayaranModal from '../components/UploadBuktiPembayaranModal';
+import UploadBuktiPenerimaanModal from '../components/UploadBuktiPenerimaanModal';
+import BuktiPenerimaanModal from '../components/BuktiPenerimaanModal';
 import UbahPesananModal from '../components/UbahPesananModal';
 import BatalPesananModal from '../components/BatalPesananModal';
 import CustomerFooter from '../components/CustomerFooter';
@@ -271,6 +274,7 @@ export const getOrderStepIndex = (statusType) => {
     case 'menunggu_pembayaran': return 5;
     case 'lunas': return 6;
     case 'dalam_pengiriman': return 7;
+    case 'menunggu_verifikasi_penerimaan': return 8;
     case 'diterima': return 8;
     case 'selesai': return 9;
     default: return 1;
@@ -309,9 +313,9 @@ export const getOrderDocuments = (order) => {
     {
       id: `doc-po-${order.id}`,
       title: 'PO Damaco',
-      kode: stepIdx >= 3 ? 'PO/DMC/' + (order.nomor ? order.nomor.slice(3) : '') : 'Terbit setelah PO dikonfirmasi',
+      kode: stepIdx >= 5 ? (order.poDamacoNomor || ('PO/DMC/' + (order.nomor ? order.nomor.slice(3) : ''))) : 'Terbit setelah alokasi & koordinasi dealer selesai',
       type: 'po',
-      locked: stepIdx < 3,
+      locked: stepIdx < 5,
     },
     {
       id: `doc-inv-${order.id}`,
@@ -319,6 +323,15 @@ export const getOrderDocuments = (order) => {
       kode: stepIdx >= 5 ? 'INV/' + (order.nomor ? order.nomor.slice(3) : '') : 'Terbit setelah verifikasi dealer',
       type: 'invoice',
       locked: stepIdx < 5,
+    },
+    {
+      id: `doc-bukti-${order.id}`,
+      title: 'Bukti Pembayaran',
+      kode: order.paymentProofUploaded
+        ? (order.proofFileName || 'Bukti_Transfer.jpg')
+        : (stepIdx >= 5 ? 'Silakan unggah bukti' : 'Belum tersedia'),
+      type: 'bukti_pembayaran',
+      locked: !order.paymentProofUploaded,
     },
     {
       id: `doc-kw-${order.id}`,
@@ -335,6 +348,15 @@ export const getOrderDocuments = (order) => {
         : 'Belum terbit',
       type: 'faktur_pajak',
       locked: stepIdx < 6,
+    },
+    {
+      id: `doc-bast-${order.id}`,
+      title: 'Bukti Barang Diterima',
+      kode: order.receiptProofUploaded
+        ? (order.receiptProofFileName || 'Bukti_Penerimaan.jpg')
+        : (stepIdx >= 7 ? 'Silakan unggah bukti' : 'Belum tersedia'),
+      type: 'bukti_penerimaan',
+      locked: !order.receiptProofUploaded,
     },
   ];
 };
@@ -378,7 +400,14 @@ export const getOrderTimeline = (order) => {
   if (stepIdx >= 9) {
     list.push({ id: 't-9', title: 'Transaksi diselesaikan dan diarsipkan', time: `${order.tanggal}, 16.00 • Admin`, isLatest: true });
   }
-  if (stepIdx >= 8) {
+  if (order.receiptProofUploaded || order.statusType === 'menunggu_verifikasi_penerimaan') {
+    list.push({
+      id: 't-bukti-terima',
+      title: `Bukti penerimaan barang diunggah (${order.receiptProofReceiver || custName})`,
+      time: `${order.receiptProofDate ? order.receiptProofDate + ', ' : ''}${order.receiptProofUploadedAt ? new Date(order.receiptProofUploadedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '14.30'} • ${custName}`,
+      isLatest: stepIdx === 8,
+    });
+  } else if (stepIdx >= 8) {
     list.push({ id: 't-8', title: 'Penerimaan barang dikonfirmasi customer', time: `${order.tanggal}, 14.30 • ${custName}`, isLatest: stepIdx === 8 });
   }
   if (stepIdx >= 7) {
@@ -426,8 +455,8 @@ export const getOrderContextText = (order) => {
     case 'penawaran_terbit':
       return {
         title: 'Penawaran Harga Resmi Terbit',
-        desc: 'Dokumen penawaran harga resmi (Quotation) telah diterbitkan. Silakan tinjau spesifikasi dan terbitkan PO resmi perusahaan Anda.',
-        giliran: 'Giliran Anda • Setujui penawaran dan input nomor PO resmi perusahaan Anda.',
+        desc: `Dokumen penawaran harga resmi (Quotation) telah diterbitkan (Masa berlaku: ${order.masaBerlaku || '14 Hari Kerja'}). Silakan tinjau spesifikasi dan terbitkan PO resmi perusahaan Anda.`,
+        giliran: `Giliran Anda • Berlaku ${order.masaBerlaku || '14 Hari Kerja'} • Setujui penawaran dan input nomor PO resmi perusahaan Anda.`,
       };
     case 'po_diterima':
       return {
@@ -458,6 +487,12 @@ export const getOrderContextText = (order) => {
         title: 'Paket Dalam Pengiriman',
         desc: order.keterangan || 'Paket telah keluar dari gudang pusat Cikarang dan sedang dalam perjalanan ke lokasi kantor Anda.',
         giliran: 'Giliran Anda • Konfirmasi penerimaan setelah unit drone tiba dan dicek di lokasi Anda.',
+      };
+    case 'menunggu_verifikasi_penerimaan':
+      return {
+        title: 'Verifikasi Penerimaan Barang',
+        desc: order.keterangan || `Bukti penerimaan barang telah diunggah oleh ${order.receiptProofReceiver || 'Customer'}. Menunggu verifikasi & konfirmasi penutupan transaksi oleh Admin Damaco.`,
+        giliran: 'Tim Damaco • Verifikasi berkas serah terima barang dan penutupan transaksi.',
       };
     case 'diterima':
       return {
@@ -505,9 +540,14 @@ const PesananSayaPage = () => {
   const {
     orders,
     openCustomerView,
+    openProofPreview,
+    downloadProofFile,
+    openReceiptProofPreview,
+    downloadReceiptProofFile,
     handleCustomerSubmitPO,
     handleCustomerUploadPayment,
     handleCustomerConfirmReceipt,
+    handleCustomerSubmitReceiptProof,
     handleCustomerCancelOrder,
     handleCustomerUpdateOrder,
     mapOrderToCustomerView,
@@ -553,11 +593,13 @@ const PesananSayaPage = () => {
     return ordersList.find(o => o.id === selectedOrder.id || o.nomor === selectedOrder.nomor) || selectedOrder;
   }, [ordersList, selectedOrder]);
 
-  // State Modal Kirim PO & Upload Bukti Pembayaran
+  // State Modal Kirim PO, Upload Bukti Pembayaran, dan Upload Bukti Penerimaan
   const [isKirimPoOpen, setIsKirimPoOpen] = useState(false);
   const [orderForPo, setOrderForPo] = useState(null);
   const [isUploadPaymentOpen, setIsUploadPaymentOpen] = useState(false);
   const [orderForPayment, setOrderForPayment] = useState(null);
+  const [isUploadReceiptOpen, setIsUploadReceiptOpen] = useState(false);
+  const [orderForReceipt, setOrderForReceipt] = useState(null);
 
   // State Modal Ubah Pesanan & Batal Pesanan (sebelum penawaran terbit)
   const [isUbahOpen, setIsUbahOpen] = useState(false);
@@ -638,6 +680,14 @@ const PesananSayaPage = () => {
 
   const handleDownloadDoc = (doc, e) => {
     e.stopPropagation();
+    if (doc.type === 'bukti_pembayaran') {
+      downloadProofFile(activeOrder);
+      return;
+    }
+    if (doc.type === 'bukti_penerimaan') {
+      downloadReceiptProofFile(activeOrder);
+      return;
+    }
     toast.success(`Mengunduh dokumen ${doc.title} (${doc.kode})... 📄`, {
       iconTheme: { primary: '#286845', secondary: '#fff' },
     });
@@ -645,13 +695,24 @@ const PesananSayaPage = () => {
 
   const handlePreviewDoc = (doc, order, e) => {
     e.stopPropagation();
+    if (doc.type === 'bukti_pembayaran') {
+      openProofPreview(order);
+      return;
+    }
+    if (doc.type === 'bukti_penerimaan') {
+      openReceiptProofPreview(order);
+      return;
+    }
     openCustomerView({
-      nomor: doc.kode,
+      ...order,
+      nomorDokumen: doc.kode,
+      docKode: doc.kode,
       docTitle: doc.title,
       docType: doc.type,
+      nomor: doc.kode,
       tanggal: order.tanggal,
       customerNama: order.customerNama || user?.perusahaan || '',
-      detail: order.ringkasan,
+      detail: order.ringkasan || order.detail,
       items: order.items,
       total: order.total,
       statusLabel: order.statusText,
@@ -731,6 +792,20 @@ const PesananSayaPage = () => {
     setSearchParams({});
   };
 
+  const handleOpenUploadReceipt = (order, e) => {
+    if (e) e.stopPropagation();
+    setOrderForReceipt(order);
+    setIsUploadReceiptOpen(true);
+  };
+
+  const handleSubmitReceiptProof = (receiptData) => {
+    handleCustomerSubmitReceiptProof(receiptData);
+    toast.success(`Bukti penerimaan barang untuk ${receiptData.orderNomor} berhasil dikirim! Menunggu verifikasi admin Damaco. 📦`, {
+      duration: 4000,
+      iconTheme: { primary: '#286845', secondary: '#fff' },
+    });
+  };
+
   const handleActionClick = (order, e) => {
     if (e) e.stopPropagation();
     if (order.statusType === 'penawaran_terbit') {
@@ -738,10 +813,7 @@ const PesananSayaPage = () => {
     } else if (order.statusType === 'menunggu_pembayaran') {
       handleOpenUploadPayment(order, e);
     } else if (order.statusType === 'dalam_pengiriman') {
-      handleCustomerConfirmReceipt(order.id || order.nomor);
-      toast.success(`Konfirmasi penerimaan barang untuk ${order.nomor} berhasil dicatat! Transaksi selesai. 🎉`, {
-        iconTheme: { primary: '#286845', secondary: '#fff' },
-      });
+      handleOpenUploadReceipt(order, e);
     } else {
       toast.success(`Tindakan untuk pesanan ${order.nomor} berhasil diproses! ✨`, {
         iconTheme: { primary: '#286845', secondary: '#fff' },
@@ -969,7 +1041,7 @@ const PesananSayaPage = () => {
                             <div className="action-box-text-block">
                               <strong>Surat Penawaran Resmi Telah Diterbitkan</strong>
                               <p>
-                                Tinjau penawaran harga resmi. Jika Anda menyetujui penawaran ini, silakan lanjutkan dengan mengirimkan Purchase Order (PO) resmi perusahaan Anda.
+                                Tinjau penawaran harga resmi (Masa berlaku: <strong>{activeOrder.masaBerlaku || '14 Hari Kerja'}</strong>, Metode Pengiriman: <strong>{activeOrder.metodePengiriman || 'Damaco Direct Secure Courier'}</strong>). Jika Anda menyetujui penawaran ini, silakan lanjutkan dengan mengirimkan Purchase Order (PO) resmi perusahaan Anda.
                               </p>
                             </div>
                           </div>
@@ -994,33 +1066,77 @@ const PesananSayaPage = () => {
                         </div>
                       )}
 
-                      {activeOrder.noResi && (
-                        <div className="context-shipping-alert" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 12 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <FiTruck size={18} className="ship-alert-icon" />
-                            <div>
-                              <strong>{activeOrder.ekspedisi}</strong>
-                              <div className="resi-code">No. Resi: <code>{activeOrder.noResi}</code></div>
+                      {activeOrder.noResi && (activeOrder.statusType === 'dalam_pengiriman' || activeOrder.statusType === 'menunggu_verifikasi_penerimaan' || activeOrder.statusType === 'diterima' || activeOrder.statusType === 'selesai') && (() => {
+                        const isAmbilMandiri = Boolean(
+                          (activeOrder.metodePengiriman || '').toLowerCase().includes('ambil mandiri') ||
+                          (activeOrder.ekspedisi || '').toLowerCase().includes('ambil mandiri')
+                        );
+                        return (
+                          <div className="context-shipping-alert" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 12 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              <FiTruck size={18} className="ship-alert-icon" />
+                              <div>
+                                <strong>{activeOrder.ekspedisi}</strong>
+                                <div className="resi-code">
+                                  {isAmbilMandiri ? 'No. BAST / Pengambilan:' : 'No. Resi:'} <code>{activeOrder.noResi}</code>
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                          {(activeOrder.alamatPengiriman || activeOrder.alamat) && (
                             <div style={{ fontSize: 13, color: '#334155', paddingLeft: 28 }}>
-                              <span style={{ fontWeight: 600, color: '#1E293B' }}>Alamat Tujuan: </span>
-                              <span>{activeOrder.alamatPengiriman || activeOrder.alamat}</span>
+                              <span style={{ fontWeight: 600, color: '#1E293B' }}>
+                                {isAmbilMandiri ? 'Titik Pengambilan Unit (Self-Pickup): ' : 'Alamat Tujuan: '}
+                              </span>
+                              <span>
+                                {isAmbilMandiri
+                                  ? (activeOrder.alamatPengiriman && activeOrder.alamatPengiriman.includes('Cikarang')
+                                      ? activeOrder.alamatPengiriman
+                                      : 'Gudang Pusat PT Damaco Teknologi Presisi, Kawasan Industri Modern Cikarang Blok C-12, Bekasi (Membawa BAST)')
+                                  : (activeOrder.alamatPengiriman || activeOrder.alamat)}
+                              </span>
                             </div>
-                          )}
-                          {activeOrder.statusType === 'dalam_pengiriman' && (
-                            <button
-                              type="button"
-                              className="btn-kirim-po-action"
-                              onClick={(e) => handleActionClick(activeOrder, e)}
-                            >
-                              <FiCheckCircle size={14} />
-                              <span>Konfirmasi Penerimaan Barang</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
+                            {activeOrder.receiptProofUploaded ? (
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 8, padding: '10px 14px', marginTop: 4 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#166534' }}>
+                                  <FiCheckCircle size={16} color="#16A34A" />
+                                  <span>
+                                    <strong>Bukti barang diterima telah dikirim</strong> (PIC: {activeOrder.receiptProofReceiver || 'Customer'}). Menunggu verifikasi admin.
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openReceiptProofPreview(activeOrder)}
+                                  style={{
+                                    background: '#286845',
+                                    color: '#fff',
+                                    border: 'none',
+                                    borderRadius: 6,
+                                    padding: '6px 12px',
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                  }}
+                                >
+                                  <FiEye size={13} /> Lihat Bukti
+                                </button>
+                              </div>
+                            ) : (
+                              activeOrder.statusType === 'dalam_pengiriman' && (
+                                <button
+                                  type="button"
+                                  className="btn-kirim-po-action"
+                                  onClick={(e) => handleActionClick(activeOrder, e)}
+                                >
+                                  <FiCheckCircle size={14} />
+                                  <span>{isAmbilMandiri ? 'Konfirmasi Unit Telah Diambil' : 'Konfirmasi Penerimaan Barang'}</span>
+                                </button>
+                              )
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {activeOrder.statusType === 'menunggu_pembayaran' && (
                         <div className="context-bank-box">
@@ -1325,6 +1441,8 @@ const PesananSayaPage = () => {
       <PermintaanDrawer />
       <ProfilPerusahaanModal />
       <CustomerPortalModal />
+      <BuktiPembayaranModal />
+      <BuktiPenerimaanModal />
       <KirimPoModal
         isOpen={isKirimPoOpen}
         onClose={() => setIsKirimPoOpen(false)}
@@ -1336,6 +1454,12 @@ const PesananSayaPage = () => {
         onClose={() => setIsUploadPaymentOpen(false)}
         order={orderForPayment || activeOrder}
         onSubmitProof={handleSubmitProof}
+      />
+      <UploadBuktiPenerimaanModal
+        isOpen={isUploadReceiptOpen}
+        onClose={() => setIsUploadReceiptOpen(false)}
+        order={orderForReceipt || activeOrder}
+        onSubmitReceiptProof={handleSubmitReceiptProof}
       />
       <UbahPesananModal
         isOpen={isUbahOpen}

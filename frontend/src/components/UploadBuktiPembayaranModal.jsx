@@ -15,6 +15,7 @@ const UploadBuktiPembayaranModal = ({ isOpen, onClose, order, onSubmitProof }) =
   const [fileBukti, setFileBukti] = useState(null);
   const [bankPengirim, setBankPengirim] = useState('Bank Mandiri');
   const [namaPengirim, setNamaPengirim] = useState('');
+  const [nomorReferensi, setNomorReferensi] = useState('');
   const [catatan, setCatatan] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -24,6 +25,7 @@ const UploadBuktiPembayaranModal = ({ isOpen, onClose, order, onSubmitProof }) =
     setFileBukti(null);
     setBankPengirim('Bank Mandiri');
     setNamaPengirim(order.customerNama || order.contact || '');
+    setNomorReferensi('');
     setCatatan('');
     setIsSubmitting(false);
   }, [isOpen, order]);
@@ -57,19 +59,31 @@ const UploadBuktiPembayaranModal = ({ isOpen, onClose, order, onSubmitProof }) =
 
     setIsSubmitting(true);
 
-    setTimeout(() => {
+    const submit = (filePreview) => {
       onSubmitProof({
         orderId: order.id,
         orderNomor: order.nomor,
         fileName: fileBukti.name,
+        fileType: fileBukti.type || (fileBukti.name?.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+        filePreview, // base64 data URL untuk image maupun PDF — persisten di localStorage
+        fileSize: fileBukti.size,
         bankPengirim,
         namaPengirim,
+        nomorReferensi,
         catatan,
       });
-
       setIsSubmitting(false);
       onClose();
-    }, 400);
+    };
+
+    try {
+      const reader = new FileReader();
+      reader.onload = (ev) => submit(ev.target.result);
+      reader.onerror = () => submit(null);
+      reader.readAsDataURL(fileBukti);
+    } catch {
+      submit(null);
+    }
   };
 
   return (
@@ -181,21 +195,33 @@ const UploadBuktiPembayaranModal = ({ isOpen, onClose, order, onSubmitProof }) =
             </div>
           </div>
 
-          <div className="kirim-po-field-group">
-            <label className="kirim-po-label">Catatan Tambahan (Opsional)</label>
-            <input
-              type="text"
-              className="kirim-po-input"
-              placeholder="Nomor referensi atau catatan pembayaran..."
-              value={catatan}
-              onChange={(e) => setCatatan(e.target.value)}
-            />
+          <div className="kirim-po-grid-2">
+            <div className="kirim-po-field-group">
+              <label className="kirim-po-label">Nomor Referensi Transfer / Resi Bank (Opsional)</label>
+              <input
+                type="text"
+                className="kirim-po-input"
+                placeholder="Contoh: MDR-20261119-9988"
+                value={nomorReferensi}
+                onChange={(e) => setNomorReferensi(e.target.value)}
+              />
+            </div>
+            <div className="kirim-po-field-group">
+              <label className="kirim-po-label">Catatan Tambahan (Opsional)</label>
+              <input
+                type="text"
+                className="kirim-po-input"
+                placeholder="Catatan untuk Finance Damaco..."
+                value={catatan}
+                onChange={(e) => setCatatan(e.target.value)}
+              />
+            </div>
           </div>
 
           {/* Info Helper */}
           <div className="kirim-po-info-note">
             <FiInfo size={15} className="info-note-icon" />
-            <span>Setelah diunggah, tim Finance Damaco akan memverifikasi dan pesanan akan otomatis berganti status menjadi Siap Dikirim.</span>
+            <span>Setelah bukti diunggah, tim Finance Damaco akan memeriksa mutasi rekening koran dan mengonfirmasi status pesanan menjadi Lunas.</span>
           </div>
 
           {/* Action Buttons */}

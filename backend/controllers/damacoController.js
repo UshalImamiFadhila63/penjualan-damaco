@@ -69,6 +69,8 @@ const getSyncData = async (req, res, next) => {
         invoiceNomor: o.invoice_nomor,
         ekspedisi: o.ekspedisi,
         noResi: o.no_resi,
+        metodePengiriman: rawData.metodePengiriman || 'Damaco Direct Secure Courier',
+        masaBerlaku: rawData.masaBerlaku || '14 Hari Kerja',
         alamatPengiriman: rawData.alamatPengiriman || rawData.alamat || null,
         alamat: rawData.alamat || rawData.alamatPengiriman || null,
       };

@@ -25,6 +25,7 @@ const PermintaanDrawer = () => {
   const [contactName, setContactName] = useState(user?.nama || '');
   const [email, setEmail] = useState(user?.email || '');
   const [phone, setPhone] = useState(user?.telepon || '0812-3456-7890');
+  const [metodePengiriman, setMetodePengiriman] = useState('Damaco Direct Secure Courier');
   const [notes, setNotes] = useState('');
 
   // Sync user info into form fields if user is authenticated
@@ -102,9 +103,9 @@ const PermintaanDrawer = () => {
 
   if (!isCartOpen) return null;
 
-  const subtotal = permintaanCart.reduce((acc, item) => acc + (item.product.harga * item.qty), 0);
-  const ppn11 = Math.round(subtotal * 0.11);
-  const grandTotal = subtotal + ppn11;
+  const grandTotal = permintaanCart.reduce((acc, item) => acc + (item.product.harga * item.qty), 0);
+  const dpp = Math.round(grandTotal / 1.11);
+  const ppn11 = grandTotal - dpp;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -134,6 +135,7 @@ const PermintaanDrawer = () => {
       email,
       phone,
       notes,
+      metodePengiriman,
       alamat: customerAddress,
     });
   };
@@ -233,8 +235,8 @@ const PermintaanDrawer = () => {
               {/* Price Calculation Summary */}
               <div className="drawer-calc-box">
                 <div className="calc-item-row">
-                  <span>Subtotal Produk:</span>
-                  <strong>Rp {formatRupiah(subtotal)}</strong>
+                  <span>Subtotal Barang (DPP):</span>
+                  <strong>Rp {formatRupiah(dpp)}</strong>
                 </div>
                 <div className="calc-item-row">
                   <span>PPN 11% (Termasuk):</span>
@@ -299,6 +301,21 @@ const PermintaanDrawer = () => {
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="hendra@geospasial.co.id"
                   />
+                </div>
+
+                <div className="form-field">
+                  <label className="field-label">Pilihan Metode Pengiriman Unit *</label>
+                  <select
+                    className="field-input select-styled"
+                    value={metodePengiriman}
+                    onChange={(e) => setMetodePengiriman(e.target.value)}
+                    required
+                  >
+                    <option value="Damaco Direct Secure Courier">Damaco Direct Secure Courier (Armada Khusus Damaco)</option>
+                    <option value="Ambil Mandiri (Gudang Cikarang)">Ambil Mandiri di Gudang Pusat Cikarang</option>
+                    <option value="Kargo Udara (Luar Pulau)">Kargo Udara (Luar Pulau & Express)</option>
+                    <option value="JNE Trucking (JTR)">JNE Trucking (JTR) - Kargo Darat Khusus Elektronik</option>
+                  </select>
                 </div>
 
                 <div className="form-field">

@@ -1183,20 +1183,31 @@ export const mapOrderToCustomerView = (order) => {
       break;
 
     case 'input_po':
-      statusType = 'penawaran_terbit';
-      statusText = 'Penawaran Terbit';
-      isGiliranAnda = true;
-      actionPrompt = 'Setujui Penawaran & Input Nomor PO Resmi';
-      tabCategory = 'perlu_tindakan';
-      keterangan = 'Dokumen penawaran harga resmi (Quotation) telah diterbitkan. Silakan tinjau dan terbitkan PO resmi perusahaan Anda.';
+      if (order.status === 'po_diterima') {
+        statusType = 'po_diterima';
+        statusText = 'PO Diterima';
+        isGiliranAnda = false;
+        tabCategory = 'berjalan';
+        actionPrompt = null;
+        keterangan = `PO resmi ${order.poNumber || order.nomorPo || ''} telah diterima sistem Damaco dan sedang diproses verifikasi keabsahan dokumen oleh tim legal.`;
+      } else {
+        statusType = 'penawaran_terbit';
+        statusText = 'Penawaran Terbit';
+        isGiliranAnda = true;
+        actionPrompt = 'Setujui Penawaran & Input Nomor PO Resmi';
+        tabCategory = 'perlu_tindakan';
+        keterangan = 'Dokumen penawaran harga resmi (Quotation) telah diterbitkan. Silakan tinjau dan terbitkan PO resmi perusahaan Anda.';
+      }
       break;
 
     case 'urus_dealer':
-      statusType = 'po_diterima';
-      statusText = 'PO Diterima';
+      statusType = order.status === 'po_dikonfirmasi' ? 'po_dikonfirmasi' : 'proses_dealer';
+      statusText = order.status === 'po_dikonfirmasi' ? 'PO Dikonfirmasi' : 'Proses Dealer';
       isGiliranAnda = false;
       tabCategory = 'berjalan';
-      keterangan = `PO resmi ${order.poNumber || order.nomorPo || 'PO-NG/1112/2026'} telah diterima sistem Damaco dan sedang diproses verifikasi keabsahan dokumen.`;
+      keterangan = order.status === 'po_dikonfirmasi'
+        ? `PO resmi ${order.poNumber || order.nomorPo || ''} telah disetujui. Dokumen tagihan sedang dipersiapkan divisi Finance.`
+        : 'Alokasi nomor seri unit drone dan kalibrasi sensor sedang dikerjakan authorized dealer Damaco.';
       break;
 
     case 'buat_invoice':
@@ -1208,12 +1219,21 @@ export const mapOrderToCustomerView = (order) => {
       break;
 
     case 'tandai_lunas':
-      statusType = 'menunggu_pembayaran';
-      statusText = 'Menunggu Pembayaran';
-      isGiliranAnda = true;
-      actionPrompt = 'Unggah Bukti Transfer / Pembayaran';
-      tabCategory = 'perlu_tindakan';
-      keterangan = `Invoice resmi ${order.invoiceNomor || 'INV/2026/11/0007'} telah terbit. Silakan lakukan pembayaran ke rekening Bank Mandiri PT Damaco Teknologi Presisi.`;
+      if (order.paymentProofUploaded) {
+        statusType = 'menunggu_pembayaran';
+        statusText = 'Verifikasi Pembayaran';
+        isGiliranAnda = false;
+        actionPrompt = null;
+        tabCategory = 'berjalan';
+        keterangan = `Bukti transfer (${order.proofFileName || 'Bukti_Transfer.jpg'}) telah diterima sistem dan sedang diverifikasi oleh tim Finance Damaco.`;
+      } else {
+        statusType = 'menunggu_pembayaran';
+        statusText = 'Menunggu Pembayaran';
+        isGiliranAnda = true;
+        actionPrompt = 'Unggah Bukti Transfer / Pembayaran';
+        tabCategory = 'perlu_tindakan';
+        keterangan = `Invoice resmi ${order.invoiceNomor || 'INV/2026/11/0007'} telah terbit. Silakan lakukan pembayaran ke rekening Bank Mandiri PT Damaco Teknologi Presisi dan unggah bukti transfer.`;
+      }
       break;
 
     case 'kirim_barang':
@@ -1225,14 +1245,54 @@ export const mapOrderToCustomerView = (order) => {
       break;
 
     case 'tutup_transaksi':
-    case 'dalam_pengiriman_berjalan':
-      statusType = 'dalam_pengiriman';
-      statusText = 'Dalam Pengiriman';
-      isGiliranAnda = true;
-      actionPrompt = 'Konfirmasi Penerimaan Barang';
-      tabCategory = 'perlu_tindakan';
-      keterangan = `Paket telah keluar dari gudang dan sedang dalam perjalanan ekspedisi ${order.ekspedisi || 'Damaco Secure Fleet (Driver: Pak Joko)'}. No. Resi: ${order.noResi || 'DMC-EXP-20261111-21'}.`;
+      if (order.receiptProofUploaded) {
+        statusType = 'menunggu_verifikasi_penerimaan';
+        statusText = 'Verifikasi Penerimaan';
+        isGiliranAnda = false;
+        tabCategory = 'berjalan';
+        actionPrompt = null;
+        keterangan = `Bukti penerimaan barang telah diunggah oleh ${order.receiptProofReceiver || 'Customer'}. Menunggu verifikasi & konfirmasi penutupan transaksi oleh Admin Damaco.`;
+      } else if (order.status === 'diterima') {
+        statusType = 'diterima';
+        statusText = 'Diterima';
+        isGiliranAnda = false;
+        tabCategory = 'berjalan';
+        actionPrompt = null;
+        keterangan = 'Unit telah diterima & BAST telah ditandatangani. Menunggu penutupan transaksi resmi dan penerbitan berkas final oleh Admin Damaco.';
+      } else {
+        const isAmbil = (order.metodePengiriman || '').toLowerCase().includes('ambil mandiri') || (order.ekspedisi || '').toLowerCase().includes('ambil mandiri');
+        statusType = 'dalam_pengiriman';
+        statusText = isAmbil ? 'Siap Diambil di Gudang' : 'Dalam Pengiriman';
+        isGiliranAnda = true;
+        actionPrompt = isAmbil ? 'Konfirmasi Unit Telah Diambil' : 'Konfirmasi Penerimaan Barang';
+        tabCategory = 'perlu_tindakan';
+        keterangan = isAmbil
+          ? `Unit pesanan telah siap diambil di Gudang Pusat Damaco Cikarang. No. BAST/Pengambilan: ${order.noResi || '-'}.`
+          : `Paket telah keluar dari gudang dan sedang dalam perjalanan ekspedisi ${order.ekspedisi || 'Damaco Secure Fleet'}. No. Resi: ${order.noResi || '-'}.`;
+      }
       break;
+
+    case 'dalam_pengiriman_berjalan': {
+      if (order.receiptProofUploaded) {
+        statusType = 'menunggu_verifikasi_penerimaan';
+        statusText = 'Verifikasi Penerimaan';
+        isGiliranAnda = false;
+        tabCategory = 'berjalan';
+        actionPrompt = null;
+        keterangan = `Bukti penerimaan barang telah diunggah oleh ${order.receiptProofReceiver || 'Customer'}. Menunggu verifikasi & konfirmasi penutupan transaksi oleh Admin Damaco.`;
+        break;
+      }
+      const isAmbil = (order.metodePengiriman || '').toLowerCase().includes('ambil mandiri') || (order.ekspedisi || '').toLowerCase().includes('ambil mandiri');
+      statusType = 'dalam_pengiriman';
+      statusText = isAmbil ? 'Siap Diambil di Gudang' : 'Dalam Pengiriman';
+      isGiliranAnda = true;
+      actionPrompt = isAmbil ? 'Konfirmasi Unit Telah Diambil' : 'Konfirmasi Penerimaan Barang';
+      tabCategory = 'perlu_tindakan';
+      keterangan = isAmbil
+        ? `Unit pesanan telah siap diambil di Gudang Pusat Damaco Cikarang. No. BAST/Pengambilan: ${order.noResi || '-'}.`
+        : `Paket telah keluar dari gudang dan sedang dalam perjalanan ekspedisi ${order.ekspedisi || 'Damaco Secure Fleet'}. No. Resi: ${order.noResi || '-'}.`;
+      break;
+    }
 
     case 'selesai':
       statusType = 'selesai';
@@ -1329,6 +1389,14 @@ export const DamacoProvider = ({ children }) => {
         const cEmail = (o.email || '').toLowerCase().trim();
         const isMissing = cName && savedCusts.length > 0 && !activeNames.has(cName) && (!cEmail || !activeEmails.has(cEmail));
 
+        // Hapus data ekspedisi & resi prematur jika pesanan belum masuk tahap pengiriman
+        const isNotShipped = o.actionGroup !== 'dalam_pengiriman_berjalan' && o.actionGroup !== 'selesai' && o.status !== 'dalam_pengiriman' && o.status !== 'selesai';
+
+        // Jika order baru diunggah PO oleh customer (status po_diterima), actionGroup harus 'input_po' agar menunggu konfirmasi admin
+        const correctedActionGroup = (o.status === 'po_diterima' && o.actionGroup === 'urus_dealer')
+          ? 'input_po'
+          : o.actionGroup;
+
         if (isMissing || frozenSet.has(o.id) || frozenSet.has(o.nomor) || o.isFrozen || o.actionGroup === 'dibekukan') {
           return {
             ...o,
@@ -1337,9 +1405,23 @@ export const DamacoProvider = ({ children }) => {
             statusLabel: 'Dibekukan',
             isFrozen: true,
             catatan: o.catatan || 'Pesanan dibekukan karena customer tidak ditemukan atau telah dihapus.',
+            ekspedisi: isNotShipped ? null : o.ekspedisi,
+            noResi: isNotShipped ? null : o.noResi,
           };
         }
-        return o;
+        const rawCatatan = o.catatan || '';
+        const isDefaultDummy = rawCatatan.includes('Kebutuhan segera') || rawCatatan.startsWith('Permintaan via Katalog Online');
+        const cleanedCustomerNote = isDefaultDummy ? '' : (o.catatanCustomer || rawCatatan);
+
+        return {
+          ...o,
+          actionGroup: correctedActionGroup,
+          ekspedisi: isNotShipped ? null : o.ekspedisi,
+          noResi: isNotShipped ? null : o.noResi,
+          catatanCustomer: cleanedCustomerNote,
+          catatan: isDefaultDummy ? 'Permintaan penawaran via katalog online.' : rawCatatan,
+          catatanPenawaran: (o.catatanPenawaran && o.catatanPenawaran.includes('Kebutuhan segera')) ? '' : (o.catatanPenawaran || ''),
+        };
       });
     } catch {
       return baseOrders;
@@ -1354,14 +1436,28 @@ export const DamacoProvider = ({ children }) => {
   const [products, setProducts] = useState(() => {
     const saved = localStorage.getItem('damaco_products_v3');
     const raw = saved ? JSON.parse(saved) : INITIAL_PRODUCTS;
-    return raw.map(p => ({
-      ...p,
-      harga: Number(p.harga || p.sell_price || 0),
-      sell_price: Number(p.sell_price || p.harga || 0),
-      buy_price: Number(p.buy_price || 0),
-      hargaBeli: Number(p.hargaBeli || p.buy_price || 0),
-      stok: Number(p.stok ?? p.stock ?? 0),
-    }));
+    // Merge localStorage products with INITIAL_PRODUCTS to restore any missing specs
+    const initialMap = new Map(INITIAL_PRODUCTS.map(ip => [ip.kode, ip]));
+    return raw.map(p => {
+      const initial = initialMap.get(p.kode) || {};
+      return {
+        ...p,
+        harga: Number(p.harga || p.sell_price || 0),
+        sell_price: Number(p.sell_price || p.harga || 0),
+        buy_price: Number(p.buy_price || 0),
+        hargaBeli: Number(p.hargaBeli || p.buy_price || 0),
+        stok: Number(p.stok ?? p.stock ?? 0),
+        // Restore specs from INITIAL_PRODUCTS if localStorage has them as null/empty
+        durasi: p.durasi || initial.durasi,
+        jarak: p.jarak || initial.jarak,
+        kamera: p.kamera || initial.kamera,
+        berat: p.berat || initial.berat,
+        fitur: (p.fitur && p.fitur.length > 0) ? p.fitur : initial.fitur,
+        deskripsi: p.deskripsi || initial.deskripsi,
+        keperluan: p.keperluan || initial.keperluan,
+        brand: p.brand || initial.brand,
+      };
+    });
   });
 
   const [activityLogs, setActivityLogs] = useState(() => {
@@ -1445,6 +1541,10 @@ export const DamacoProvider = ({ children }) => {
   // Admin Modals
   const [selectedOrderForCustomerView, setSelectedOrderForCustomerView] = useState(null);
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
+  const [isProofModalOpen, setIsProofModalOpen] = useState(false);
+  const [proofModalOrder, setProofModalOrder] = useState(null);
+  const [isReceiptProofModalOpen, setIsReceiptProofModalOpen] = useState(false);
+  const [receiptProofModalOrder, setReceiptProofModalOrder] = useState(null);
   const [isCreateOrderModalOpen, setIsCreateOrderModalOpen] = useState(false);
   const [isStyleGuideOpen, setIsStyleGuideOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -1509,11 +1609,27 @@ export const DamacoProvider = ({ children }) => {
         const { products: dbProducts, orders: dbOrders, customers: dbCustomers, notifications: dbNotifs } = res.data.data;
         
         if (dbProducts && dbProducts.length > 0) {
+          // Build lookup from INITIAL_PRODUCTS as the ultimate fallback for specs
+          const initialMap = new Map(INITIAL_PRODUCTS.map(ip => [ip.kode, ip]));
           setProducts(prev => {
             const dbMap = new Map(dbProducts.map(p => [p.kode || p.sku || String(p.id), p]));
             return prev.map(p => {
               const matched = dbMap.get(p.kode) || dbMap.get(String(p.id));
-              return matched ? { ...p, ...matched } : p;
+              if (!matched) return p;
+              // Smart merge: DB values override local, fallback to INITIAL_PRODUCTS if both null
+              const initial = initialMap.get(p.kode) || {};
+              return {
+                ...p,
+                ...matched,
+                durasi: matched.durasi || initial.durasi || p.durasi,
+                jarak: matched.jarak || initial.jarak || p.jarak,
+                kamera: matched.kamera || initial.kamera || p.kamera,
+                berat: matched.berat || initial.berat || p.berat,
+                fitur: (matched.fitur && matched.fitur.length > 0) ? matched.fitur : (initial.fitur || p.fitur),
+                deskripsi: matched.deskripsi || initial.deskripsi || p.deskripsi,
+                keperluan: matched.keperluan || initial.keperluan || p.keperluan,
+                brand: matched.brand || initial.brand || p.brand,
+              };
             });
           });
         }
@@ -1725,10 +1841,7 @@ export const DamacoProvider = ({ children }) => {
       }
       return [...prev, { product, qty }];
     });
-    toast.success(`${product.nama} ditambahkan ke daftar Permintaan! 🛒`, {
-      style: { border: '1px solid #286845', color: '#18251F' },
-      iconTheme: { primary: '#286845', secondary: '#fff' },
-    });
+    toast.success(`${product.nama} ditambahkan ke permintaan!`);
   };
 
   const updateCartQty = (productId, newQty) => {
@@ -1809,7 +1922,7 @@ export const DamacoProvider = ({ children }) => {
   };
 
   // Customer submits quotation request
-  const handleCustomerSubmitQuotation = ({ companyName, contactName, email, phone, notes, alamat }) => {
+  const handleCustomerSubmitQuotation = ({ companyName, contactName, email, phone, notes, metodePengiriman, alamat }) => {
     if (permintaanCart.length === 0) {
       toast.error('Keranjang permintaan masih kosong');
       return;
@@ -1845,6 +1958,8 @@ export const DamacoProvider = ({ children }) => {
       'Jl. TB Simatupang No. 18, Cilandak, Jakarta Selatan 12430'
     ).trim();
 
+    const finalMetodePengiriman = metodePengiriman || 'Damaco Direct Secure Courier';
+
     const newOrder = {
       id: newId,
       nomor: orderNomor,
@@ -1856,8 +1971,10 @@ export const DamacoProvider = ({ children }) => {
       npwp: matchedCust?.npwp || '01.234.567.8-012.000',
       alamat: finalAlamat,
       alamatPengiriman: finalAlamat,
-      ekspedisi: 'Damaco Secure Fleet (Driver: Pak Joko - 0812-9988-1122)',
-      noResi: `DMC-EXP-${year}${month}${String(count).padStart(2, '0')}-01`,
+      metodePengiriman: finalMetodePengiriman,
+      masaBerlaku: '14 Hari Kerja',
+      ekspedisi: null,
+      noResi: null,
       detail: items.map(i => `${i.qty}x ${i.nama}`).join(', '),
       items,
       total,
@@ -1868,7 +1985,9 @@ export const DamacoProvider = ({ children }) => {
       statusLabel: 'Menunggu Penawaran',
       isPenawaranTerbit: false,
       nomorPenawaran: null,
-      catatan: `Permintaan via Katalog Online oleh ${contactName || 'PIC'} (${phone || '-'}). Catatan: ${notes || 'Kebutuhan segera'}`,
+      catatanCustomer: (notes || '').trim(),
+      catatan: (notes || '').trim() || 'Permintaan penawaran via katalog online.',
+      catatanPenawaran: (notes || '').trim() || '',
     };
 
     setOrders(prev => [newOrder, ...prev]);
@@ -2118,8 +2237,8 @@ export const DamacoProvider = ({ children }) => {
     setActiveActionModalType(null);
   };
 
-  // 3. Urus Dealer -> Moves to buat_invoice
-  const handleUrusDealer = (orderId, dealerNote = 'Damaco Authorized Partner Hub Jakarta (Unit Alokasi Ready)') => {
+  // Konfirmasi PO oleh Admin (memverifikasi PO customer -> memajukan ke tahap urus dealer)
+  const handleKonfirmasiPO = (orderId) => {
     const existing = orders.find(o => o.id === orderId || o.nomor === orderId);
     if (isOrderCustomerMissingOrFrozen(existing)) {
       toast.error('Gagal memproses: Customer pesanan ini tidak ditemukan atau telah dihapus. Transaksi dibekukan.', {
@@ -2128,6 +2247,68 @@ export const DamacoProvider = ({ children }) => {
       });
       return;
     }
+
+    setOrders(prev => prev.map(ord => {
+      if (ord.id === orderId || ord.nomor === orderId) {
+        return {
+          ...ord,
+          actionGroup: 'urus_dealer',
+          status: 'po_dikonfirmasi',
+          statusLabel: 'PO Dikonfirmasi',
+        };
+      }
+      return ord;
+    }));
+
+    setSelectedOrderForCustomerView(prev => {
+      if (prev && (prev.id === orderId || prev.nomor === orderId)) {
+        return {
+          ...prev,
+          actionGroup: 'urus_dealer',
+          status: 'po_dikonfirmasi',
+          statusLabel: 'PO Dikonfirmasi',
+        };
+      }
+      return prev;
+    });
+
+    const targetOrder = orders.find(o => o.id === orderId || o.nomor === orderId);
+    if (targetOrder) {
+      persistOrderToDb({
+        ...targetOrder,
+        actionGroup: 'urus_dealer',
+        status: 'po_dikonfirmasi',
+        statusLabel: 'PO Dikonfirmasi',
+      });
+      toast.success(`Purchase Order untuk ${targetOrder.nomor} resmi dikonfirmasi! 📝`, {
+        duration: 800,
+      });
+      addActivity('Konfirmasi PO', `PO customer ${targetOrder.nomorPo || targetOrder.poNumber || ''} untuk pesanan ${targetOrder.nomor} telah diverifikasi dan disetujui admin.`, 'order');
+
+      addNotification({
+        title: `PO Dikonfirmasi (${targetOrder.nomor})`,
+        desc: `PO resmi ${targetOrder.nomorPo || targetOrder.poNumber || ''} telah diverifikasi oleh tim legal & manajemen Damaco.`,
+        time: 'Baru saja',
+        orderNomor: targetOrder.nomor,
+        type: 'info',
+        targetRole: 'customer',
+        targetEmail: targetOrder.email,
+      });
+    }
+  };
+
+  // 3. Urus Dealer -> Moves to buat_invoice & terbitkan PO Damaco ke Dealer
+  const handleUrusDealer = (orderId, dealerNote = 'Damaco Authorized Partner Hub Jakarta (Unit Alokasi Ready)', customPoDamacoNomor = null) => {
+    const existing = orders.find(o => o.id === orderId || o.nomor === orderId);
+    if (isOrderCustomerMissingOrFrozen(existing)) {
+      toast.error('Gagal memproses: Customer pesanan ini tidak ditemukan atau telah dihapus. Transaksi dibekukan.', {
+        icon: '🔒',
+        duration: 800,
+      });
+      return;
+    }
+    const finalPoDamaco = customPoDamacoNomor || (existing?.nomor ? `PO/DMC/${existing.nomor.slice(3)}` : `PO/DMC/${Date.now().toString().slice(-6)}`);
+
     setOrders(prev => prev.map(ord => {
       if (ord.id === orderId || ord.nomor === orderId) {
         return {
@@ -2136,6 +2317,7 @@ export const DamacoProvider = ({ children }) => {
           status: 'siap_invoice',
           statusLabel: 'Siap Buat Invoice',
           dealerNote,
+          poDamacoNomor: finalPoDamaco,
         };
       }
       return ord;
@@ -2149,6 +2331,7 @@ export const DamacoProvider = ({ children }) => {
           status: 'siap_invoice',
           statusLabel: 'Siap Buat Invoice',
           dealerNote,
+          poDamacoNomor: finalPoDamaco,
         };
       }
       return prev;
@@ -2162,11 +2345,12 @@ export const DamacoProvider = ({ children }) => {
         status: 'siap_invoice',
         statusLabel: 'Siap Buat Invoice',
         dealerNote,
+        poDamacoNomor: finalPoDamaco,
       });
-      toast.success(`Alokasi dealer untuk ${targetOrder.nomor} berhasil disetujui! 🤝`, {
+      toast.success(`Alokasi dealer & PO ${finalPoDamaco} untuk ${targetOrder.nomor} resmi diterbitkan! 🤝`, {
         duration: 800,
       });
-      addActivity('Urus Dealer', `Koordinasi dealer (${dealerNote}) untuk ${targetOrder.nomor} selesai`, 'info');
+      addActivity('Urus Dealer & Terbitkan PO', `Alokasi dealer (${dealerNote}) & PO Damaco ${finalPoDamaco} untuk ${targetOrder.nomor} selesai`, 'info');
     }
     setActiveActionModalType(null);
   };
@@ -2236,7 +2420,7 @@ export const DamacoProvider = ({ children }) => {
   };
 
   // 5. Tandai Lunas -> Moves to kirim_barang
-  const handleTandaiLunas = (orderId) => {
+  const handleTandaiLunas = (orderId, verificationData = {}) => {
     const existing = orders.find(o => o.id === orderId || o.nomor === orderId);
     if (isOrderCustomerMissingOrFrozen(existing)) {
       toast.error('Gagal memproses: Customer pesanan ini tidak ditemukan atau telah dihapus. Transaksi dibekukan.', {
@@ -2245,6 +2429,9 @@ export const DamacoProvider = ({ children }) => {
       });
       return;
     }
+    const paidDate = verificationData.paidAt || new Date().toISOString();
+    const financeNote = verificationData.catatanVerifikasi || 'Dana telah diverifikasi masuk di rekening koran Bank Mandiri PT Damaco. Pembayaran Lunas 100%.';
+
     setOrders(prev => prev.map(ord => {
       if (ord.id === orderId || ord.nomor === orderId) {
         return {
@@ -2252,7 +2439,9 @@ export const DamacoProvider = ({ children }) => {
           actionGroup: 'kirim_barang',
           status: 'siap_dikirim',
           statusLabel: 'Siap Dikirim',
-          paidAt: new Date().toISOString(),
+          paidAt: paidDate,
+          catatanPelunasan: financeNote,
+          catatan: 'Pembayaran telah diverifikasi lunas oleh finance Damaco. Unit siap dijadwalkan untuk pengiriman/pengambilan.',
         };
       }
       return ord;
@@ -2265,7 +2454,9 @@ export const DamacoProvider = ({ children }) => {
           actionGroup: 'kirim_barang',
           status: 'siap_dikirim',
           statusLabel: 'Siap Dikirim',
-          paidAt: new Date().toISOString(),
+          paidAt: paidDate,
+          catatanPelunasan: financeNote,
+          catatan: 'Pembayaran telah diverifikasi lunas oleh finance Damaco. Unit siap dijadwalkan untuk pengiriman/pengambilan.',
         };
       }
       return prev;
@@ -2278,20 +2469,21 @@ export const DamacoProvider = ({ children }) => {
         actionGroup: 'kirim_barang',
         status: 'siap_dikirim',
         statusLabel: 'Siap Dikirim',
-        paidAt: new Date().toISOString(),
+        paidAt: paidDate,
+        catatanPelunasan: financeNote,
       });
       toast.success(`Pembayaran ${targetOrder.nomor} berhasil diverifikasi Lunas! 💳`, {
         duration: 800,
       });
-      addActivity('Verifikasi Pembayaran', `Pembayaran ${targetOrder.nomor} senilai Rp ${targetOrder.total.toLocaleString('id-ID')} ditandai Lunas`, 'payment');
+      addActivity('Verifikasi Pembayaran', `Pembayaran ${targetOrder.nomor} senilai Rp ${targetOrder.total.toLocaleString('id-ID')} diverifikasi Lunas oleh Finance`, 'payment');
 
       // Notify Customer
       addNotification({
         title: `Pembayaran Terverifikasi Lunas`,
-        desc: `Pembayaran ${targetOrder.nomor} telah terverifikasi Lunas. Unit sedang dipersiapkan di divisi pengiriman.`,
+        desc: `Pembayaran untuk pesanan ${targetOrder.nomor} senilai Rp ${targetOrder.total.toLocaleString('id-ID')} telah diverifikasi Lunas. Dokumen Kwitansi & Faktur Pajak resmi telah diterbitkan.`,
         time: 'Baru saja',
         orderNomor: targetOrder.nomor,
-        type: 'info',
+        type: 'payment',
         targetRole: 'customer',
         targetEmail: targetOrder.email,
       });
@@ -2299,7 +2491,13 @@ export const DamacoProvider = ({ children }) => {
   };
 
   // 6. Kirim Barang -> Moves to tutup_transaksi
-  const handleKirimBarang = (orderId, ekspedisiInfo = 'Damaco Secure Fleet (Driver: Bpk. Joko - 0812-9988-1122)') => {
+  const handleKirimBarang = (
+    orderId,
+    ekspedisiInfo = 'Damaco Secure Fleet (Driver: Bpk. Joko - 0812-9988-1122)',
+    customNoResi = null,
+    updatedAlamat = null,
+    catatanKirim = null
+  ) => {
     const existing = orders.find(o => o.id === orderId || o.nomor === orderId);
     if (isOrderCustomerMissingOrFrozen(existing)) {
       toast.error('Gagal memproses: Customer pesanan ini tidak ditemukan atau telah dihapus. Transaksi dibekukan.', {
@@ -2308,17 +2506,24 @@ export const DamacoProvider = ({ children }) => {
       });
       return;
     }
-    const noResi = `DMC-EXP-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}${String(new Date().getDate()).padStart(2, '0')}-${Date.now().toString().slice(-4)}`;
+    const noResi = customNoResi || `DMC-EXP-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}${String(new Date().getDate()).padStart(2, '0')}-${Date.now().toString().slice(-4)}`;
+    const finalAlamat = updatedAlamat || existing?.alamatPengiriman || existing?.alamat;
+    const isAmbilMandiri = ekspedisiInfo.toLowerCase().includes('ambil mandiri') || ekspedisiInfo.toLowerCase().includes('cikarang');
+    const labelStatus = isAmbilMandiri ? 'Siap Diambil di Gudang' : 'Dalam Pengiriman';
+
     setOrders(prev => prev.map(ord => {
       if (ord.id === orderId || ord.nomor === orderId) {
         return {
           ...ord,
-          actionGroup: 'tutup_transaksi',
+          actionGroup: 'dalam_pengiriman_berjalan',
           status: 'dalam_pengiriman',
-          statusLabel: 'Dalam Pengiriman',
+          statusLabel: labelStatus,
           ekspedisi: ekspedisiInfo,
           noResi,
+          alamatPengiriman: finalAlamat,
+          alamat: finalAlamat,
           shippedAt: new Date().toISOString(),
+          catatanPengiriman: catatanKirim || ord.catatanPengiriman,
         };
       }
       return ord;
@@ -2328,12 +2533,15 @@ export const DamacoProvider = ({ children }) => {
       if (prev && (prev.id === orderId || prev.nomor === orderId)) {
         return {
           ...prev,
-          actionGroup: 'tutup_transaksi',
+          actionGroup: 'dalam_pengiriman_berjalan',
           status: 'dalam_pengiriman',
-          statusLabel: 'Dalam Pengiriman',
+          statusLabel: labelStatus,
           ekspedisi: ekspedisiInfo,
           noResi,
+          alamatPengiriman: finalAlamat,
+          alamat: finalAlamat,
           shippedAt: new Date().toISOString(),
+          catatanPengiriman: catatanKirim || prev.catatanPengiriman,
         };
       }
       return prev;
@@ -2343,22 +2551,35 @@ export const DamacoProvider = ({ children }) => {
     if (targetOrder) {
       persistOrderToDb({
         ...targetOrder,
-        actionGroup: 'tutup_transaksi',
+        actionGroup: 'dalam_pengiriman_berjalan',
         status: 'dalam_pengiriman',
-        statusLabel: 'Dalam Pengiriman',
+        statusLabel: labelStatus,
         ekspedisi: ekspedisiInfo,
         noResi,
+        alamatPengiriman: finalAlamat,
+        alamat: finalAlamat,
         shippedAt: new Date().toISOString(),
       });
-      toast.success(`Barang untuk ${targetOrder.nomor} sedang dikirim via ${ekspedisiInfo}! 🚚`, {
-        duration: 800,
-      });
-      addActivity('Pengiriman Barang', `Pesanan ${targetOrder.nomor} dikirim via ${ekspedisiInfo} (Resi: ${noResi})`, 'shipping');
+      toast.success(
+        isAmbilMandiri
+          ? `Unit pesanan ${targetOrder.nomor} telah siap diambil di Gudang Pusat Cikarang! 🏢`
+          : `Barang untuk ${targetOrder.nomor} sedang dikirim via ${ekspedisiInfo}! 🚚`,
+        { duration: 800 }
+      );
+      addActivity(
+        'Pengiriman Barang',
+        isAmbilMandiri
+          ? `Pesanan ${targetOrder.nomor} siap diambil di Gudang Cikarang (Surat Jalan/BAST: ${noResi})`
+          : `Pesanan ${targetOrder.nomor} dikirim via ${ekspedisiInfo} (Resi: ${noResi})`,
+        'shipping'
+      );
 
       // Notify Customer
       addNotification({
-        title: `Pesanan Sedang Dikirim`,
-        desc: `Unit pesanan ${targetOrder.nomor} telah keluar dari gudang via ${ekspedisiInfo} (No. Resi: ${noResi}). Mohon konfirmasi saat tiba.`,
+        title: isAmbilMandiri ? 'Unit Siap Diambil di Gudang' : 'Pesanan Sedang Dikirim',
+        desc: isAmbilMandiri
+          ? `Unit pesanan ${targetOrder.nomor} telah siap diambil di Gudang Pusat Damaco Cikarang (BAST: ${noResi}). Silakan bawa dokumen identitas & surat kuasa.`
+          : `Unit pesanan ${targetOrder.nomor} telah keluar dari gudang via ${ekspedisiInfo} (No. Resi: ${noResi}). Mohon konfirmasi saat tiba.`,
         time: 'Baru saja',
         orderNomor: targetOrder.nomor,
         type: 'shipping',
@@ -2369,7 +2590,7 @@ export const DamacoProvider = ({ children }) => {
   };
 
   // 7. Tutup Transaksi -> Selesai
-  const handleTutupTransaksi = (orderId) => {
+  const handleTutupTransaksi = (orderId, options = {}) => {
     const existing = orders.find(o => o.id === orderId || o.nomor === orderId);
     if (isOrderCustomerMissingOrFrozen(existing)) {
       toast.error('Gagal memproses: Customer pesanan ini tidak ditemukan atau telah dihapus. Transaksi dibekukan.', {
@@ -2382,6 +2603,10 @@ export const DamacoProvider = ({ children }) => {
       if (ord.id === orderId || ord.nomor === orderId) {
         return {
           ...ord,
+          ...options,
+          receiptVerifiedByAdmin: true,
+          receiptVerifiedAt: options.verifiedDate || new Date().toISOString(),
+          receiptAdminNote: options.catatanVerifikasi || ord.receiptAdminNote || '',
           actionGroup: 'selesai',
           status: 'selesai',
           statusLabel: 'Selesai',
@@ -2395,6 +2620,10 @@ export const DamacoProvider = ({ children }) => {
       if (prev && (prev.id === orderId || prev.nomor === orderId)) {
         return {
           ...prev,
+          ...options,
+          receiptVerifiedByAdmin: true,
+          receiptVerifiedAt: options.verifiedDate || new Date().toISOString(),
+          receiptAdminNote: options.catatanVerifikasi || prev.receiptAdminNote || '',
           actionGroup: 'selesai',
           status: 'selesai',
           statusLabel: 'Selesai',
@@ -2408,6 +2637,10 @@ export const DamacoProvider = ({ children }) => {
     if (targetOrder) {
       persistOrderToDb({
         ...targetOrder,
+        ...options,
+        receiptVerifiedByAdmin: true,
+        receiptVerifiedAt: options.verifiedDate || new Date().toISOString(),
+        receiptAdminNote: options.catatanVerifikasi || '',
         actionGroup: 'selesai',
         status: 'selesai',
         statusLabel: 'Selesai',
@@ -2421,7 +2654,7 @@ export const DamacoProvider = ({ children }) => {
       // Notify Customer
       addNotification({
         title: `Transaksi Selesai & Garansi Aktif`,
-        desc: `Seluruh proses transaksi ${targetOrder.nomor} telah tuntas. Garansi resmi 2 tahun Damaco kini aktif penuh.`,
+        desc: `Penerimaan unit telah diverifikasi. Seluruh proses transaksi ${targetOrder.nomor} telah tuntas dan garansi resmi aktif.`,
         time: 'Baru saja',
         orderNomor: targetOrder.nomor,
         type: 'info',
@@ -2523,6 +2756,8 @@ export const DamacoProvider = ({ children }) => {
       status: 'draft_penawaran',
       statusLabel: 'Menunggu Penawaran',
       catatan: newOrder.catatan || 'Pesanan baru dibuat langsung oleh Admin',
+      metodePengiriman: newOrder.metodePengiriman || 'Damaco Direct Secure Courier',
+      masaBerlaku: newOrder.masaBerlaku || '14 Hari Kerja',
     };
 
     setOrders(prev => [orderObj, ...prev]);
@@ -2552,14 +2787,14 @@ export const DamacoProvider = ({ children }) => {
         if (ord.id === orderKey || ord.nomor === orderKey) {
           return {
             ...ord,
-            actionGroup: 'urus_dealer',
+            actionGroup: 'input_po',
             status: 'po_diterima',
             statusLabel: 'PO Diterima',
             poNumber: poNum,
             nomorPo: poNum,
             tanggalPo: poData.tanggalPo || new Date().toISOString().split('T')[0],
             filePoName: poData.fileName || 'PO_Resmi.pdf',
-            catatan: `PO resmi ${poNum} telah diunggah customer. Menunggu koordinasi dealer & finance.`,
+            catatan: `PO resmi ${poNum} telah diunggah customer. Menunggu verifikasi & konfirmasi admin.`,
           };
         }
         return ord;
@@ -2570,7 +2805,7 @@ export const DamacoProvider = ({ children }) => {
     if (target) {
       persistOrderToDb({
         ...target,
-        actionGroup: 'urus_dealer',
+        actionGroup: 'input_po',
         status: 'po_diterima',
         statusLabel: 'PO Diterima',
         poNumber: poNum,
@@ -2585,7 +2820,7 @@ export const DamacoProvider = ({ children }) => {
     // Notify Admin
     addNotification({
       title: `PO Customer Diunggah (${no})`,
-      desc: `${target?.customerNama || 'Customer'} telah mengunggah PO resmi ${poNum}. Segera lakukan koordinasi dealer.`,
+      desc: `${target?.customerNama || 'Customer'} telah mengunggah PO resmi ${poNum}. Segera lakukan konfirmasi PO.`,
       time: 'Baru saja',
       orderNomor: no,
       type: 'urgent',
@@ -2593,7 +2828,7 @@ export const DamacoProvider = ({ children }) => {
     });
   };
 
-  // Customer Side Action: Upload Payment Proof
+  // Customer Side Action: Upload Payment Proof (Stays in menunggu_pembayaran until admin verifies!)
   const handleCustomerUploadPayment = (orderKey, proofData = {}) => {
     let updatedTarget = null;
     setOrders((prev) => {
@@ -2601,15 +2836,20 @@ export const DamacoProvider = ({ children }) => {
         if (ord.id === orderKey || ord.nomor === orderKey) {
           updatedTarget = {
             ...ord,
-            actionGroup: 'kirim_barang',
-            status: 'siap_dikirim',
-            statusLabel: 'Siap Dikirim',
+            actionGroup: 'tandai_lunas',
+            status: 'menunggu_pembayaran',
+            statusLabel: 'Menunggu Verifikasi Finance',
             paymentProofUploaded: true,
             proofFileName: proofData.fileName || 'Bukti_Transfer.jpg',
+            proofFileUrl: proofData.filePreview || null,
+            proofFileType: proofData.fileType || (proofData.fileName?.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+            proofFileSize: proofData.fileSize || null,
             bankPengirim: proofData.bankPengirim || 'Bank Mandiri',
             namaPengirim: proofData.namaPengirim || ord.customerNama,
-            paidAt: new Date().toISOString(),
-            catatan: 'Bukti transfer telah diunggah customer dan diverifikasi lunas oleh finance.',
+            nomorReferensiTransfer: proofData.nomorReferensi || '',
+            catatanBukti: proofData.catatan || '',
+            proofUploadedAt: new Date().toISOString(),
+            catatan: 'Bukti transfer telah diunggah customer. Menunggu pemeriksaan dan verifikasi pelunasan oleh tim Finance Damaco.',
           };
           return updatedTarget;
         }
@@ -2619,17 +2859,40 @@ export const DamacoProvider = ({ children }) => {
       return next;
     });
 
+    setSelectedOrderForCustomerView((prev) => {
+      if (prev && (prev.id === orderKey || prev.nomor === orderKey)) {
+        return {
+          ...prev,
+          actionGroup: 'tandai_lunas',
+          status: 'menunggu_pembayaran',
+          statusLabel: 'Menunggu Verifikasi Finance',
+          paymentProofUploaded: true,
+          proofFileName: proofData.fileName || 'Bukti_Transfer.jpg',
+          proofFileUrl: proofData.filePreview || null,
+          proofFileType: proofData.fileType || (proofData.fileName?.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+          proofFileSize: proofData.fileSize || null,
+          bankPengirim: proofData.bankPengirim || 'Bank Mandiri',
+          namaPengirim: proofData.namaPengirim || prev.customerNama,
+          nomorReferensiTransfer: proofData.nomorReferensi || '',
+          catatanBukti: proofData.catatan || '',
+          proofUploadedAt: new Date().toISOString(),
+          catatan: 'Bukti transfer telah diunggah customer. Menunggu pemeriksaan dan verifikasi pelunasan oleh tim Finance Damaco.',
+        };
+      }
+      return prev;
+    });
+
     const target = updatedTarget || orders.find((o) => o.id === orderKey || o.nomor === orderKey);
     if (target) {
       persistOrderToDb(target);
     }
     const no = target ? target.nomor : orderKey;
-    addActivity('Bukti Transfer Diunggah', `Customer mengunggah bukti pembayaran untuk pesanan ${no}`, 'payment');
+    addActivity('Bukti Transfer Diunggah', `Customer mengunggah bukti pembayaran untuk pesanan ${no} (Menunggu Verifikasi Finance)`, 'payment');
 
     // Notify Admin
     addNotification({
-      title: `Bukti Transfer Masuk (${no})`,
-      desc: `${target?.customerNama || 'Customer'} telah mengunggah bukti pembayaran senilai Rp ${(target?.total || 0).toLocaleString('id-ID')}. Siap dikirim.`,
+      title: `Bukti Pembayaran Masuk (${no})`,
+      desc: `${target?.customerNama || 'Customer'} telah mengunggah bukti transfer senilai Rp ${(target?.total || 0).toLocaleString('id-ID')}. Mohon periksa dan verifikasi mutasi rekening.`,
       time: 'Baru saja',
       orderNomor: no,
       type: 'urgent',
@@ -2638,41 +2901,165 @@ export const DamacoProvider = ({ children }) => {
 
     // Notify Customer
     addNotification({
-      title: `Bukti Pembayaran Diterima (${no})`,
-      desc: `Bukti pembayaran pesanan ${no} berhasil diterima. Pesanan Anda saat ini berstatus Siap Dikirim.`,
+      title: `Bukti Pembayaran Terkirim (${no})`,
+      desc: `Bukti pembayaran pesanan ${no} berhasil diterima sistem. Tim Finance Damaco sedang memverifikasi mutasi rekening.`,
       time: 'Baru saja',
       orderNomor: no,
-      type: 'success',
+      type: 'payment',
       targetRole: 'customer',
       targetEmail: target?.email,
     });
   };
 
-  // Customer Side Action: Confirm Receipt of Goods
-  const handleCustomerConfirmReceipt = (orderKey) => {
+  // Customer Action: Submit Receipt Proof (Foto barang sampai / BAST)
+  const handleCustomerSubmitReceiptProof = ({
+    orderId,
+    orderNomor,
+    fileName,
+    fileType,
+    filePreview,
+    receiverName,
+    receivedDate,
+    note,
+  }) => {
+    const key = orderId || orderNomor;
+    const nowIso = new Date().toISOString();
+
     setOrders((prev) =>
       prev.map((ord) => {
-        if (ord.id === orderKey || ord.nomor === orderKey) {
+        if (ord.id === key || ord.nomor === key) {
           return {
             ...ord,
-            actionGroup: 'selesai',
-            status: 'selesai',
-            statusLabel: 'Selesai',
-            receivedAt: new Date().toISOString(),
-            catatan: 'Penerimaan unit drone dan perlengkapan telah dikonfirmasi customer. BAST ditandatangani.',
+            receiptProofUploaded: true,
+            receiptProofFileUrl: filePreview,
+            receiptProofFileName: fileName,
+            receiptProofFileType: fileType,
+            receiptProofReceiver: receiverName,
+            receiptProofDate: receivedDate || nowIso.split('T')[0],
+            receiptProofNote: note || '',
+            receiptProofUploadedAt: nowIso,
+            actionGroup: 'tutup_transaksi',
+            status: 'diterima',
+            statusLabel: 'Diterima Customer',
+            receivedAt: nowIso,
+            catatan: note || ord.catatan,
           };
         }
         return ord;
       })
     );
 
+    setSelectedOrderForCustomerView((prev) => {
+      if (prev && (prev.id === key || prev.nomor === key)) {
+        return {
+          ...prev,
+          receiptProofUploaded: true,
+          receiptProofFileUrl: filePreview,
+          receiptProofFileName: fileName,
+          receiptProofFileType: fileType,
+          receiptProofReceiver: receiverName,
+          receiptProofDate: receivedDate || nowIso.split('T')[0],
+          receiptProofNote: note || '',
+          receiptProofUploadedAt: nowIso,
+          actionGroup: 'tutup_transaksi',
+          status: 'diterima',
+          statusLabel: 'Diterima Customer',
+          receivedAt: nowIso,
+          catatan: note || prev.catatan,
+        };
+      }
+      return prev;
+    });
+
+    const target = orders.find((o) => o.id === key || o.nomor === key);
+    if (target) {
+      persistOrderToDb({
+        ...target,
+        receiptProofUploaded: true,
+        receiptProofFileUrl: filePreview,
+        receiptProofFileName: fileName,
+        receiptProofFileType: fileType,
+        receiptProofReceiver: receiverName,
+        receiptProofDate: receivedDate || nowIso.split('T')[0],
+        receiptProofNote: note || '',
+        receiptProofUploadedAt: nowIso,
+        actionGroup: 'tutup_transaksi',
+        status: 'diterima',
+        statusLabel: 'Diterima Customer',
+        receivedAt: nowIso,
+      });
+    }
+
+    const no = target?.nomor || key;
+    addActivity('Bukti Penerimaan Diunggah', `Customer mengunggah bukti penerimaan barang untuk pesanan ${no} (PIC: ${receiverName || '-'})`, 'shipping');
+
+    // Notify Admin
+    addNotification({
+      title: `Bukti Penerimaan Barang (${no})`,
+      desc: `${target?.customerNama || 'Customer'} telah mengonfirmasi penerimaan dan mengunggah berkas serah terima (PIC: ${receiverName || '-'}). Mohon verifikasi bukti untuk menutup transaksi.`,
+      time: 'Baru saja',
+      orderNomor: no,
+      type: 'delivery',
+      targetRole: 'admin',
+    });
+
+    // Notify Customer
+    addNotification({
+      title: `Konfirmasi Penerimaan Terkirim (${no})`,
+      desc: `Bukti penerimaan barang pesanan ${no} telah berhasil dikirim ke Admin Damaco.`,
+      time: 'Baru saja',
+      orderNomor: no,
+      type: 'delivery',
+      targetRole: 'customer',
+      targetEmail: target?.email,
+    });
+  };
+
+  // Customer / Warehouse Action: Confirm Receipt of Goods / BAST Handover
+  const handleCustomerConfirmReceipt = (orderKey) => {
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.id === orderKey || ord.nomor === orderKey) {
+          const isAmbilMandiri = (ord.metodePengiriman || '').toLowerCase().includes('ambil mandiri') || (ord.ekspedisi || '').toLowerCase().includes('ambil mandiri');
+          return {
+            ...ord,
+            actionGroup: 'tutup_transaksi',
+            status: 'diterima',
+            statusLabel: 'Diterima Customer',
+            receivedAt: new Date().toISOString(),
+            catatan: isAmbilMandiri
+              ? 'Unit telah diambil langsung oleh PIC customer di Gudang Pusat Cikarang. BAST telah ditandatangani.'
+              : 'Penerimaan unit drone dan perlengkapan telah dikonfirmasi customer. BAST ditandatangani.',
+          };
+        }
+        return ord;
+      })
+    );
+
+    setSelectedOrderForCustomerView((prev) => {
+      if (prev && (prev.id === orderKey || prev.nomor === orderKey)) {
+        const isAmbilMandiri = (prev.metodePengiriman || '').toLowerCase().includes('ambil mandiri') || (prev.ekspedisi || '').toLowerCase().includes('ambil mandiri');
+        return {
+          ...prev,
+          actionGroup: 'tutup_transaksi',
+          status: 'diterima',
+          statusLabel: 'Diterima Customer',
+          receivedAt: new Date().toISOString(),
+          catatan: isAmbilMandiri
+            ? 'Unit telah diambil langsung oleh PIC customer di Gudang Pusat Cikarang. BAST telah ditandatangani.'
+            : 'Penerimaan unit drone dan perlengkapan telah dikonfirmasi customer. BAST ditandatangani.',
+        };
+      }
+      return prev;
+    });
+
     const target = orders.find((o) => o.id === orderKey || o.nomor === orderKey);
     if (target) {
       persistOrderToDb({
         ...target,
-        actionGroup: 'selesai',
-        status: 'selesai',
-        statusLabel: 'Selesai',
+        actionGroup: 'tutup_transaksi',
+        status: 'diterima',
+        statusLabel: 'Diterima Customer',
         receivedAt: new Date().toISOString(),
       });
     }
@@ -2739,7 +3126,7 @@ export const DamacoProvider = ({ children }) => {
   };
 
   // Customer Side Action: Update Quotation Request (before admin issues quotation)
-  const handleCustomerUpdateOrder = (orderKey, { items, notes, alamat, contactName, phone }) => {
+  const handleCustomerUpdateOrder = (orderKey, { items, notes, alamat, contactName, phone, metodePengiriman }) => {
     let updatedOrder = null;
     setOrders((prev) =>
       prev.map((ord) => {
@@ -2758,6 +3145,7 @@ export const DamacoProvider = ({ children }) => {
             alamatPengiriman: alamat !== undefined ? alamat : ord.alamatPengiriman,
             contact: contactName || ord.contact,
             telepon: phone || ord.telepon,
+            metodePengiriman: metodePengiriman !== undefined ? metodePengiriman : ord.metodePengiriman,
           };
           return updatedOrder;
         }
@@ -2980,6 +3368,77 @@ export const DamacoProvider = ({ children }) => {
     setIsCustomerModalOpen(true);
   };
 
+  // Open & Close Customer Payment Proof Preview Modal (Lightbox)
+  const openProofPreview = (order) => {
+    const target = order || orders[0];
+    setProofModalOrder(target);
+    setIsProofModalOpen(true);
+  };
+
+  const closeProofPreview = () => {
+    setIsProofModalOpen(false);
+    setProofModalOrder(null);
+  };
+
+  const downloadProofFile = (order) => {
+    if (!order) return;
+    const targetFilename = order.proofFileName || `Bukti_Transfer_${(order.nomor || 'DAMACO').replace(/[\/\\]/g, '-')}.jpg`;
+
+    if (order.proofFileUrl) {
+      try {
+        const a = document.createElement('a');
+        a.href = order.proofFileUrl;
+        a.download = targetFilename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        toast.success(`Mengunduh berkas ${targetFilename}... 📄`);
+        return;
+      } catch (err) {
+        console.error('Download failed, generating fallback receipt:', err);
+      }
+    }
+
+    // Jika proofFileUrl tidak ada, tampilkan pesan error saja — jangan generate file palsu
+    toast.error(`Berkas asli tidak tersedia. Minta customer unggah ulang bukti transfer.`, { duration: 3000 });
+  };
+
+  // Open & Close Customer Delivery / Receipt Proof Preview Modal
+  const openReceiptProofPreview = (order) => {
+    const target = order || orders[0];
+    setReceiptProofModalOrder(target);
+    setIsReceiptProofModalOpen(true);
+  };
+
+  const closeReceiptProofPreview = () => {
+    setIsReceiptProofModalOpen(false);
+    setReceiptProofModalOrder(null);
+  };
+
+  const downloadReceiptProofFile = (order) => {
+    if (!order) return;
+    const targetFilename =
+      order.receiptProofFileName ||
+      `Bukti_Penerimaan_${(order.nomor || 'DAMACO').replace(/[\/\\]/g, '-')}.jpg`;
+
+    if (order.receiptProofFileUrl) {
+      try {
+        const a = document.createElement('a');
+        a.href = order.receiptProofFileUrl;
+        a.download = targetFilename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        toast.success(`Mengunduh berkas ${targetFilename}... 📄`);
+        return;
+      } catch (err) {
+        console.error('Download receipt proof failed:', err);
+      }
+    }
+
+    toast.error(`Berkas asli bukti penerimaan tidak tersedia.`, { duration: 3000 });
+  };
+
   // Dynamic Metrics calculations
   const metrics = useMemo(() => {
     // Helper: pesanan dianggap aktif jika belum selesai, tidak dibekukan, dan tidak dibatalkan / ditolak
@@ -3112,6 +3571,18 @@ export const DamacoProvider = ({ children }) => {
         setSelectedOrderForCustomerView,
         isCustomerModalOpen,
         setIsCustomerModalOpen,
+        isProofModalOpen,
+        setIsProofModalOpen,
+        proofModalOrder,
+        openProofPreview,
+        closeProofPreview,
+        downloadProofFile,
+        isReceiptProofModalOpen,
+        setIsReceiptProofModalOpen,
+        receiptProofModalOrder,
+        openReceiptProofPreview,
+        closeReceiptProofPreview,
+        downloadReceiptProofFile,
         isCreateOrderModalOpen,
         setIsCreateOrderModalOpen,
         isStyleGuideOpen,
@@ -3124,6 +3595,7 @@ export const DamacoProvider = ({ children }) => {
         setActiveActionModalType,
         handleTerbitkanPenawaran,
         handleInputPO,
+        handleKonfirmasiPO,
         handleUrusDealer,
         handleBuatInvoice,
         handleTandaiLunas,
@@ -3141,6 +3613,7 @@ export const DamacoProvider = ({ children }) => {
         handleCustomerSubmitPO,
         handleCustomerUploadPayment,
         handleCustomerConfirmReceipt,
+        handleCustomerSubmitReceiptProof,
         handleCustomerCancelOrder,
         handleCustomerUpdateOrder,
         handleTolakPesanan,

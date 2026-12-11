@@ -7,6 +7,8 @@ import CreateOrderModal from './CreateOrderModal';
 import StyleGuideModal from './StyleGuideModal';
 import NotificationsDrawer from './NotificationsDrawer';
 import WorkflowActionModal from './WorkflowActionModal';
+import BuktiPembayaranModal from './BuktiPembayaranModal';
+import BuktiPenerimaanModal from './BuktiPenerimaanModal';
 
 const AppLayout = () => {
   return (
@@ -27,6 +29,8 @@ const AppLayout = () => {
 
       {/* Global Interactive Modals & Drawers */}
       <CustomerPortalModal />
+      <BuktiPembayaranModal />
+      <BuktiPenerimaanModal />
       <CreateOrderModal />
       <StyleGuideModal />
       <NotificationsDrawer />

@@ -16,7 +16,6 @@ import DroneSvgIllustration from './DroneSvgIllustration';
 import DamacoLogo from './DamacoLogo';
 import CustomerFooter from './CustomerFooter';
 import { useDamaco } from '../context/DamacoContext';
-import toast from 'react-hot-toast';
 import { formatRupiah } from '../utils/format';
 
 const RELATED_ACCESSORIES = [
@@ -103,7 +102,6 @@ const ProductDetailView = ({ product, onBack }) => {
 
   const handleAddToCart = () => {
     addToPermintaanCart(product, qty);
-    toast.success(`${qty}x ${product.nama} ditambahkan ke permintaan!`);
   };
 
   const handleAddAccessory = (acc) => {
@@ -116,7 +114,6 @@ const ProductDetailView = ({ product, onBack }) => {
       keperluan: 'Aksesoris',
       ketersediaan: 'ready_stock',
     }, 1);
-    toast.success(`${acc.nama} ditambahkan ke permintaan!`);
   };
 
   return (
