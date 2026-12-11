@@ -6,9 +6,21 @@ export const authService = {
   getMe: () => api.get('/auth/me'),
 };
 
-export const publicService = {
-  getProducts: (params) => api.get('/products', { params }),
-  getProduct: (id) => api.get(`/products/${id}`),
+export const damacoService = {
+  getSyncData: () => api.get('/damaco/sync'),
+  saveOrder: (order) => api.post('/damaco/orders', order),
+  getProfile: (email) => api.get('/damaco/profile', { params: { email } }),
+  saveProfile: (data) => api.post('/damaco/profile', data),
+  deleteCustomer: (id, email) => api.delete(`/damaco/customers/${id}`, { params: { email } }),
+  syncAll: () => api.post('/damaco/sync-all'),
+};
+
+export const produkService = {
+  getAll: (params) => api.get('/produk', { params }),
+  getById: (id) => api.get(`/produk/${id}`),
+  create: (data) => api.post('/produk', data),
+  update: (id, data) => api.put(`/produk/${id}`, data),
+  delete: (id) => api.delete(`/produk/${id}`),
 };
 
 export const adminService = {

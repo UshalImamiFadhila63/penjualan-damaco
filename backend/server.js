@@ -6,9 +6,12 @@ require('dotenv').config({ quiet: true });
 
 const { errorHandler } = require('./middleware/errorHandler');
 
-const db = require('./config/database');
-const createAuthRouter = require('./routes/authRoutes');
-const { createCoreRouter } = require('./routes/coreRoutes');
+// Import Routes
+const authRoutes = require('./routes/authRoutes');
+const produkRoutes = require('./routes/produkRoutes');
+const penjualanRoutes = require('./routes/penjualanRoutes');
+const masterRoutes = require('./routes/masterRoutes');
+const damacoRoutes = require('./routes/damacoRoutes');
 
 const PORT = process.env.PORT || 5000;
 const corsOrigin = process.env.CORS_ORIGIN || 'http://localhost:5173';
@@ -30,14 +33,19 @@ const createApp = (database = db) => {
   app.use(express.urlencoded({ extended: true }));
   app.use('/uploads', express.static('uploads'));
 
-  app.use('/api/auth', createAuthRouter(database));
-  app.use('/api', createCoreRouter(database));
-  app.get('/api/health', (req, res) => {
-    res.json({
-      success: true,
-      message: 'Server berjalan dengan baik! 🚀',
-      timestamp: new Date().toISOString(),
-    });
+// ── Routes ────────────────────────────────────────────────
+app.use('/api/auth', authRoutes);
+app.use('/api/damaco', damacoRoutes);
+app.use('/api/produk', produkRoutes);
+app.use('/api/penjualan', penjualanRoutes);
+app.use('/api/master', masterRoutes);
+
+// Health check
+app.get('/api/health', (req, res) => {
+  res.json({
+    success: true,
+    message: 'Server berjalan dengan baik! 🚀',
+    timestamp: new Date().toISOString(),
   });
 
   app.use((req, res) => {

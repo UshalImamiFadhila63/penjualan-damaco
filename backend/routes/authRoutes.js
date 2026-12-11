@@ -1,20 +1,12 @@
 const express = require('express');
-const bcrypt = require('bcryptjs');
-const { z } = require('zod');
-const { rateLimit } = require('express-rate-limit');
-const { generateToken } = require('../config/jwt');
-const { createAuthenticate, requireRole } = require('../middleware/auth');
+const router = express.Router();
+const { login, register, getMe, changePassword } = require('../controllers/authController');
+const { authenticate } = require('../middleware/auth');
 
-const registerSchema = z.object({
-  nama: z.string().trim().min(1).max(100),
-  email: z.string().trim().email().max(100),
-  telepon: z.string().trim().max(30).optional().nullable(),
-  password: z.string().min(8).max(128),
-});
-const loginSchema = z.object({
-  email: z.string().trim().email().max(100),
-  password: z.string().min(1).max(128),
-});
+router.post('/login', login);
+router.post('/register', register);
+router.get('/me', authenticate, getMe);
+router.put('/change-password', authenticate, changePassword);
 
 const createAuthRouter = (db) => {
   const router = express.Router();

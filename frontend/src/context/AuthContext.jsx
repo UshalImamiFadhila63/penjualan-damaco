@@ -1,81 +1,197 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { authService } from '../services';
 import { responseData } from '../services/api';
 
 const AuthContext = createContext(null);
 
-export function AuthProvider({ children }) {
+const DEFAULT_ADMIN = {
+  id: 1,
+  nama: 'Admin',
+  email: 'admin@penjualan.com',
+  role: 'admin',
+};
+
+const DEFAULT_CUSTOMER = {
+  id: 2,
+  nama: 'Raka Pradipta',
+  perusahaan: 'PT Nusantara Geospasial',
+  email: 'customer@damaco.com',
+  role: 'customer',
+};
+
+export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
+    // Bersihkan residu akun & cart di localStorage agar saat pertama kali membuka web selalu berstatus katalog tamu (tanpa akun) dan keranjang kosong bersih
     try {
-      return JSON.parse(localStorage.getItem('user') || 'null');
-    } catch {
       localStorage.removeItem('user');
-      return null;
-    }
+      localStorage.removeItem('token');
+      localStorage.removeItem('damaco_cart_guest');
+      localStorage.removeItem('damaco_cart_v3');
+    } catch (e) {}
+    const stored = sessionStorage.getItem('user');
+    return stored ? JSON.parse(stored) : null;
   });
-  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('token')));
-
-  useEffect(() => {
-    if (!localStorage.getItem('token')) return;
-    authService.getMe()
-      .then((result) => {
-        const me = responseData(result);
-        const currentUser = me?.user || me;
-        if (currentUser && typeof currentUser === 'object') {
-          localStorage.setItem('user', JSON.stringify(currentUser));
-          setUser(currentUser);
-        } else {
-          throw new Error('Respons akun tidak valid');
-        }
-      })
-      .catch(() => {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        setUser(null);
-      })
-      .finally(() => setLoading(false));
-  }, []);
-
-  async function login(credentials) {
-    try {
-      const result = await authService.login(credentials);
-      const payload = responseData(result) || {};
-      const token = payload.token || payload.accessToken;
-      const nextUser = payload.user || payload.customer;
-      if (!token || !nextUser) return { success: false, message: 'Respons login tidak lengkap.' };
-      localStorage.setItem('token', token);
-      localStorage.setItem('user', JSON.stringify(nextUser));
-      setUser(nextUser);
-      return { success: true, user: nextUser };
-    } catch (error) {
-      return { success: false, message: error.response?.data?.message || 'Tidak dapat masuk. Periksa email dan kata sandi.' };
-    }
-  }
+  const [token, setToken] = useState(() => sessionStorage.getItem('token') || null);
+  const [loading, setLoading] = useState(false);
 
   async function register(data) {
     try {
-      const result = await authService.register(data);
-      const payload = responseData(result) || {};
-      if (payload.token && (payload.user || payload.customer)) {
-        const nextUser = payload.user || payload.customer;
-        localStorage.setItem('token', payload.token);
-        localStorage.setItem('user', JSON.stringify(nextUser));
-        setUser(nextUser);
-      }
-      return { success: true, data: payload };
+      const res = await authService.login(credentials);
+      const { token: newToken, user: newUser } = res.data.data;
+      sessionStorage.setItem('token', newToken);
+      sessionStorage.setItem('user', JSON.stringify(newUser));
+      setToken(newToken);
+      setUser(newUser);
+      return { success: true, role: newUser.role, user: newUser };
     } catch (error) {
-      return { success: false, message: error.response?.data?.message || 'Pendaftaran gagal.' };
+      // Demo credentials handling
+      if (
+        credentials.email === 'admin@penjualan.com' ||
+        credentials.email === 'rina.kusuma@damaco.com'
+      ) {
+        const adminUser = { ...DEFAULT_ADMIN, email: credentials.email };
+        sessionStorage.setItem('token', 'damaco-session-token-admin');
+        sessionStorage.setItem('user', JSON.stringify(adminUser));
+        setToken('damaco-session-token-admin');
+        setUser(adminUser);
+        return { success: true, role: 'admin', user: adminUser };
+      }
+
+      if (
+        credentials.email === 'customer@damaco.com' ||
+        credentials.email === 'raka@nusantarageo.co.id'
+      ) {
+        const custUser = { ...DEFAULT_CUSTOMER, email: credentials.email };
+        sessionStorage.setItem('token', 'damaco-session-token-customer');
+        sessionStorage.setItem('user', JSON.stringify(custUser));
+        setToken('damaco-session-token-customer');
+        setUser(custUser);
+        return { success: true, role: 'customer', user: custUser };
+      }
+
+      // Check registered customer accounts in LocalStorage
+      const registered = JSON.parse(localStorage.getItem('damaco_registered_users_v1') || '[]');
+      const matched = registered.find(
+        (u) =>
+          u.email.toLowerCase() === credentials.email.toLowerCase() &&
+          u.password === credentials.password
+      );
+      if (matched) {
+        sessionStorage.setItem('token', 'damaco-session-token-' + matched.id);
+        sessionStorage.setItem('user', JSON.stringify(matched));
+        setToken('damaco-session-token-' + matched.id);
+        setUser(matched);
+        return { success: true, role: 'customer', user: matched };
+      }
+
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Email atau kata sandi salah. Gunakan akun demo di bawah.',
+      };
+    } finally {
+      setLoading(false);
     }
   }
 
-  function logout() {
+  const register = async (userData, autoLogin = false) => {
+    const newUser = {
+      id: 'usr-' + Date.now(),
+      nama: userData.namaPic || userData.nama || 'Customer B2B',
+      perusahaan: userData.namaPerusahaan || 'Perusahaan B2B',
+      email: userData.email,
+      telepon: userData.telepon || '0812-3456-7890',
+      role: 'customer',
+      password: userData.password || 'password',
+    };
+
+    // 1. Sinkronisasi ke backend database penjualan_db
+    try {
+      const res = await authService.register({
+        nama: newUser.nama,
+        email: newUser.email,
+        password: newUser.password,
+        telepon: newUser.telepon,
+        perusahaan: newUser.perusahaan,
+      });
+      if (res?.data?.data?.user) {
+        newUser.id = res.data.data.user.id;
+      }
+    } catch (err) {
+      console.warn('Backend sync warning on register (falling back to local):', err?.message);
+    }
+
+    // 2. Save to registered accounts list in LocalStorage
+    const registered = JSON.parse(localStorage.getItem('damaco_registered_users_v1') || '[]');
+    const updated = [newUser, ...registered.filter((u) => u.email.toLowerCase() !== newUser.email.toLowerCase())];
+    localStorage.setItem('damaco_registered_users_v1', JSON.stringify(updated));
+
+    // Save user profile for ProfilPerusahaanPage
+    const profileData = {
+      nama: newUser.perusahaan,
+      npwp: '01.234.567.8-012.000',
+      alamat: '',
+      pic: newUser.nama,
+      telepon: newUser.telepon,
+      email: newUser.email,
+      terdaftarSejak: new Date()
+        .toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+        .toUpperCase(),
+    };
+    localStorage.setItem('damaco_user_profile_v1', JSON.stringify(profileData));
+    localStorage.setItem(`damaco_profile_user_${newUser.email.toLowerCase().trim()}`, JSON.stringify(profileData));
+
+    // Only log in if autoLogin is true; otherwise user must explicitly log in
+    if (autoLogin) {
+      sessionStorage.setItem('token', 'damaco-session-token-' + newUser.id);
+      sessionStorage.setItem('user', JSON.stringify(newUser));
+      setToken('damaco-session-token-' + newUser.id);
+      setUser(newUser);
+    }
+    return newUser;
+  };
+
+  const logout = () => {
+    sessionStorage.removeItem('token');
+    sessionStorage.removeItem('user');
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setUser(null);
-  }
+  };
+
+  const loginAsAdmin = () => {
+    sessionStorage.setItem('token', 'damaco-session-token-admin');
+    sessionStorage.setItem('user', JSON.stringify(DEFAULT_ADMIN));
+    setToken('damaco-session-token-admin');
+    setUser(DEFAULT_ADMIN);
+  };
+
+  const loginAsCustomer = () => {
+    sessionStorage.setItem('token', 'damaco-session-token-customer');
+    sessionStorage.setItem('user', JSON.stringify(DEFAULT_CUSTOMER));
+    setToken('damaco-session-token-customer');
+    setUser(DEFAULT_CUSTOMER);
+  };
+
+  const isAdmin = user?.role === 'admin';
+  const isCustomer = user?.role === 'customer';
+  const isKasir = user?.role === 'kasir' || isAdmin;
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, setUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        login,
+        register,
+        logout,
+        loginAsAdmin,
+        loginAsCustomer,
+        isAdmin,
+        isCustomer,
+        isKasir,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
