@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from 'react';
 import { authService } from '../services';
+import { responseData } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -33,8 +34,7 @@ export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(() => sessionStorage.getItem('token') || null);
   const [loading, setLoading] = useState(false);
 
-  const login = async (credentials) => {
-    setLoading(true);
+  async function register(data) {
     try {
       const res = await authService.login(credentials);
       const { token: newToken, user: newUser } = res.data.data;
@@ -91,7 +91,7 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   const register = async (userData, autoLogin = false) => {
     const newUser = {
@@ -155,7 +155,6 @@ export const AuthProvider = ({ children }) => {
     sessionStorage.removeItem('user');
     localStorage.removeItem('token');
     localStorage.removeItem('user');
-    setToken(null);
     setUser(null);
   };
 
@@ -196,10 +195,10 @@ export const AuthProvider = ({ children }) => {
       {children}
     </AuthContext.Provider>
   );
-};
+}
 
-export const useAuth = () => {
+export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) throw new Error('useAuth harus digunakan di dalam AuthProvider');
   return context;
-};
+}

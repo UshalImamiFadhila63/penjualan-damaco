@@ -20,7 +20,21 @@ import POSPage from './pages/POSPage';
 import MasterDataPage from './pages/MasterDataPage';
 import UsersPage from './pages/UsersPage';
 
-function App() {
+function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<StorefrontPage />} />
+      <Route path="/produk/:id" element={<StorefrontPage />} />
+      <Route path="/masuk" element={<GuestRoute><LoginPage /></GuestRoute>} />
+      <Route path="/daftar" element={<GuestRoute><LoginPage initialMode="register" /></GuestRoute>} />
+      <Route path="/admin/*" element={<RoleRoute role="SUPERADMIN"><AdminPages /></RoleRoute>} />
+      <Route path="/akun/*" element={<RoleRoute role="CUSTOMER"><AccountPage /></RoleRoute>} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export default function App() {
   return (
     <AuthProvider>
       <DamacoProvider>
@@ -121,5 +135,3 @@ function App() {
     </AuthProvider>
   );
 }
-
-export default App;

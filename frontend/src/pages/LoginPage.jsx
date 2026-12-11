@@ -16,6 +16,7 @@ import {
 } from 'react-icons/fi';
 import DamacoLogo from '../components/DamacoLogo';
 import toast from 'react-hot-toast';
+import { useAuth } from '../context/AuthContext';
 
 const LoginPage = () => {
   const { login, register, loginAsAdmin, loginAsCustomer, loading } = useAuth();
@@ -101,7 +102,8 @@ const LoginPage = () => {
         navigate('/dashboard', { replace: true });
       }
     }
-  };
+    navigate('/akun', { replace: true, state: { showQuoteInfo: location.state?.from === '/akun' } });
+  }
 
   const handleUseAdminDemo = () => {
     setForm((prev) => ({
@@ -343,6 +345,4 @@ const LoginPage = () => {
       </div>
     </div>
   );
-};
-
-export default LoginPage;
+}

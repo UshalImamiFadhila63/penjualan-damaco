@@ -1,5 +1,4 @@
 const jwt = require('jsonwebtoken');
-require('dotenv').config();
 
 const JWT_SECRET = process.env.JWT_SECRET || 'damaco_secret_jwt_key_b2b_sales_portal_2026_xyz';
 
